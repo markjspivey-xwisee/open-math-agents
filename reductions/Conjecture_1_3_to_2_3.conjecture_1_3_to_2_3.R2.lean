@@ -14,10 +14,13 @@ import Mathlib
 -- Dolores-Cuenca, Guzman-Saenz and Kim, arXiv:2410.12494 (Lemma 2.3 and Corollary 2.7).
 -- It refines the two open steps of R1 (thin / fat) by adding the hypothesis `prime`:
 --   H1: every proper module is a chain, and the poset is 6-thin
---       (6-thin without `prime` is known: Brightwell-Wright 1992, Peczarski 2008)
+--       (6-thin without `prime` is known in the literature: Peczarski 2008, a computer-assisted
+--       proof; Brightwell-Wright 1992 covers 5-thin.  Neither is formalized here.)
 --   H2: every proper module is a chain, and some element is incomparable to at least 7 others  (OPEN)
+-- The binder name `prime` is loose: chain modules are still allowed, so this is weaker than
+-- primality in the sense of modular decomposition.
 -- Ordinal-sum and disjoint-union blocks are modules, so `prime` in particular forces
--- ordinal-sum indecomposability (compare wp-1-3-2-3-conjecture.R1).
+-- ordinal-sum indecomposability up to chains (compare wp-1-3-2-3-conjecture.R1).
 
 namespace OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R2
 
