@@ -586,6 +586,240 @@ theorem cross (x y u v : P)
   exact Or.inr (Or.inr (good x y (by omega) q))
 end MixedMarks
 
+namespace Robust
+open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
+open MixedMarks
+
+variable {P : Type} [PartialOrder P] [Finite P]
+
+def Limits (P : Type) [PartialOrder P] (R : P → P → Prop) : Prop :=
+  ∀ x y, R x y → ¬x ≤ y → ¬y ≤ x →
+  ∀ (S : Finset P) (B : P → Finset P) (T : Finset P) (r : ℕ),
+    S.Nonempty → y ∉ T →
+    (∀ z ∈ S, y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a ∨ ∃ b ∈ B z, a ≤ b) →
+    (∀ z ∈ S, ∀ t, x ≤ t → ¬z < t → t ∈ T) →
+    (∀ z, z ∈ S ∨ z ∉ T → r ≤ (Set.Ioi z).ncard) →
+    (∀ z ∈ S, ∀ b ∈ B z, R b x) →
+    2 * S.card + r < T.card + ∑ z ∈ S, (B z).card
+
+/-- A strong direction leaves strictly more available places than
+the total cost of the marks, including the excluded final ranks. -/
+theorem cost (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    Limits P (fun x y => 2 * F.ncard < 3 * {f ∈ F | f x < f y}.ncard) := by
+  classical
+  intro x y win hxy hyx S B T r live miss cone keep late early
+  have cap : r ≤ T.card := by
+    let U := {t : P | t ∉ T}
+    obtain ⟨v,_,hv,mx⟩ := (Set.toFinite U).exists_le_maximal (show y ∈ U from miss)
+    apply (late v (.inr hv)).trans
+    rw [← Set.ncard_coe_finset T]
+    refine Set.ncard_le_ncard ?_ (Set.toFinite _)
+    intro t ht
+    by_contra out
+    exact (show v < t from ht).not_ge (mx out (le_of_lt ht))
+  have fin : F.Finite := by
+    rw [show F = {f : P →o ℕ | Set.range f = Set.Icc 1 (Nat.card P)} from Set.ext full]
+    exact linExt_finite
+  by_contra! bad
+  apply not_le.mpr win
+  refine MixedMarks.force x y hxy hyx S B (T : Set P) miss cone keep r late F full ?_ live ?_
+  · intro z hz b hb
+    have h := early z hz b hb
+    let A := {f ∈ F | f b < f x}
+    let D := {f ∈ F | f x < f b}
+    have sub : A ∪ D ⊆ F := by rintro f (a|a) <;> exact a.1
+    have dis : Disjoint A D := Set.disjoint_left.mpr fun _ a d => not_lt_of_ge a.2.le d.2
+    have k := Set.ncard_le_ncard sub fin
+    rw [Set.ncard_union_eq dis (fin.sep _) (fin.sep _)] at k
+    change 2 * F.ncard < 3 * A.ncard at h
+    change 3 * D.ncard ≤ F.ncard
+    omega
+  · rw [Set.ncard_coe_finset]
+    omega
+
+end Robust
+
+namespace Robust
+open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
+open MixedMarks
+variable {P : Type} [PartialOrder P]
+-- Rank reversal, adapted from our earlier MinimumFrontier.reverseTimes
+-- and reverse_count in the two-minimum proof (PR #300652).
+noncomputable def flipRank (f : P →o ℕ) : Pᵒᵈ →o ℕ :=
+  ⟨fun x => Nat.card P + 1 - f (OrderDual.ofDual x),
+   fun _ _ h => Nat.sub_le_sub_left (f.monotone h) _⟩
+
+theorem flip_full {f : P →o ℕ} (h : Set.range f = Set.Icc 1 (Nat.card P)) :
+    Set.range (flipRank f) = Set.Icc 1 (Nat.card Pᵒᵈ) := by
+  have hd : Nat.card Pᵒᵈ = Nat.card P := rfl
+  rw [hd]
+  ext k
+  constructor
+  · rintro ⟨x,rfl⟩
+    have hx := linExt_mem_Icc (σ := f) h (OrderDual.ofDual x)
+    rw [Set.mem_Icc] at hx ⊢
+    change 1 ≤ Nat.card P + 1 - f (OrderDual.ofDual x) ∧
+      Nat.card P + 1 - f (OrderDual.ofDual x) ≤ Nat.card P
+    omega
+  · rw [Set.mem_Icc]
+    rintro ⟨l,u⟩
+    have hm : Nat.card P + 1 - k ∈ Set.range f := by rw [h,Set.mem_Icc]; omega
+    obtain ⟨x,hx⟩ := hm
+    refine ⟨OrderDual.toDual x,?_⟩
+    change Nat.card P + 1 - f x = k
+    omega
+
+theorem flip_twice {f : P →o ℕ} (h : Set.range f = Set.Icc 1 (Nat.card P)) :
+    flipRank (flipRank f) = f := by
+  ext x
+  change Nat.card P + 1 - (Nat.card P + 1 - f x) = f x
+  have hx := (linExt_mem_Icc (σ := f) h x).2
+  omega
+
+theorem flip_order {f : P →o ℕ} (h : Set.range f = Set.Icc 1 (Nat.card P)) (a b : P) :
+    flipRank f (OrderDual.toDual a) < flipRank f (OrderDual.toDual b) ↔ f b < f a := by
+  change Nat.card P + 1 - f a < Nat.card P + 1 - f b ↔ _
+  have ha := (linExt_mem_Icc (σ := f) h a).2
+  have hb := (linExt_mem_Icc (σ := f) h b).2
+  omega
+
+theorem flip_count (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) (x y : P) :
+    {f ∈ F | f x < f y}.ncard =
+    {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ) ∧
+      g (OrderDual.toDual y) < g (OrderDual.toDual x)}.ncard := by
+  refine Set.ncard_congr (fun f _ => flipRank f) ?_ ?_ ?_
+  · intro f hf
+    have h := (full _).mp hf.1
+    exact ⟨flip_full h, (flip_order h y x).mpr hf.2⟩
+  · intro f g hf hg he
+    exact (flip_twice ((full f).mp hf.1)).symm.trans
+      ((congrArg flipRank he).trans (flip_twice ((full g).mp hg.1)))
+  · rintro g ⟨hg,hb⟩
+    have hm := (full (flipRank g)).mpr (flip_full hg)
+    refine ⟨flipRank g,⟨hm,?_⟩,flip_twice hg⟩
+    exact (flip_order hg (OrderDual.toDual x) (OrderDual.toDual y)).mpr hb
+
+theorem noStrongTriangle (x y z : P) (F : Set (P →o ℕ)) (fin : F.Finite)
+    (h₁ : 2 * F.ncard < 3 * {f ∈ F | f x < f y}.ncard)
+    (h₂ : 2 * F.ncard < 3 * {f ∈ F | f y < f z}.ncard) :
+    3 * {f ∈ F | f z < f x}.ncard ≤ 2 * F.ncard := by
+  let A := {f ∈ F | f x < f y}
+  let B := {f ∈ F | f y < f z}
+  let C := {f ∈ F | f z < f x}
+  have sub : A ∪ B ⊆ F := by rintro f (a|a) <;> exact a.1
+  have sub' : A ∩ B ∪ C ⊆ F := by
+    rintro f (a|a)
+    · exact a.1.1
+    · exact a.1
+  have dis : Disjoint (A ∩ B) C := by
+    refine Set.disjoint_left.mpr ?_
+    intro f p q
+    exact (not_lt_of_ge (lt_trans p.1.2 p.2.2).le) q.2
+  have h₃ := Set.ncard_le_ncard sub fin
+  have h₄ := Set.ncard_le_ncard sub' fin
+  have fa : A.Finite := fin.sep _
+  rw [Set.ncard_union_eq dis (fa.inter_of_left _) (fin.sep _)] at h₄
+  have eq := Set.ncard_union_add_ncard_inter A B fa (fin.sep _)
+  change 2 * F.ncard < 3 * A.ncard at h₁
+  change 2 * F.ncard < 3 * B.ncard at h₂
+  change 3 * C.ncard ≤ 2 * F.ncard
+  omega
+
+variable [Finite P]
+
+omit [Finite P] in
+theorem flippedTotal (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    F.ncard = {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ)}.ncard := by
+  refine Set.ncard_congr (fun f _ => flipRank f) ?_ ?_ ?_
+  · exact fun f h => flip_full ((full f).mp h)
+  · intro f g hf hg he
+    exact (flip_twice ((full f).mp hf)).symm.trans
+      ((congrArg flipRank he).trans (flip_twice ((full g).mp hg)))
+  · intro g hg
+    exact ⟨flipRank g,(full _).mpr (flip_full hg),flip_twice hg⟩
+
+def Coherent (P : Type) [PartialOrder P] (Test : (Q : Type) → [PartialOrder Q] → (Q → Q → Prop) → Prop) :=
+  ∃ R : P → P → Prop, (∀ a, ¬ R a a) ∧
+    (∀ a b c, R a b → R b c → R a c) ∧ (∀ a b, a ≠ b → R a b ∨ R b a) ∧
+    (∀ a b, a < b → R a b) ∧ Test P R ∧
+    Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a))
+
+/-- In the absence of balance one strict total order must pass all the
+upper and lower tests, including tests that depend on its own earlier points. -/
+theorem globalLimits (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (no : ¬ ∃ a b, MixedMarks.Balanced F a b) : Coherent P @Limits := by
+  classical
+  have eq : F = {f : P →o ℕ | Set.range f = Set.Icc 1 (Nat.card P)} := Set.ext full
+  have fin : F.Finite := eq.symm ▸ linExt_finite
+  have pos : 0 < F.ncard := (Set.ncard_pos fin).mpr (by rw [eq]; exact linExt_nonempty P)
+  let C (x y : P) := {f ∈ F | f x < f y}.ncard
+  let R (x y : P) := 2 * F.ncard < 3 * C x y
+  have irr : ∀ i, ¬ R i i := by simp [R,C]
+  have all (i j : P) (ne : i ≠ j) : R i j ∨ R j i := by
+    have sum : C i j + C j i = F.ncard := by
+      have dis : Disjoint {f ∈ F | f i < f j} {f ∈ F | f j < f i} :=
+        Set.disjoint_left.mpr fun _ a b => not_lt_of_ge a.2.le b.2
+      dsimp only [C]
+      rw [← Set.ncard_union_eq dis (fin.sep _) (fin.sep _)]
+      apply congrArg Set.ncard
+      ext f
+      constructor
+      · rintro (h|h) <;> exact h.1
+      · intro hf
+        have e : f i ≠ f j := fun h => ne (linExt_injective (σ:=f) ((full _).mp hf) h)
+        exact (lt_or_gt_of_ne e).imp (fun h => ⟨hf,h⟩) (fun h => ⟨hf,h⟩)
+    by_contra! h
+    apply no
+    refine ⟨i,j,?_⟩
+    dsimp only [R] at h
+    have lo : F.ncard ≤ 3 * C i j := by omega
+    have hi : 3 * C i j ≤ 2 * F.ncard := by omega
+    have hn : (0 : ℚ) < F.ncard := by exact_mod_cast pos
+    change 1/3 ≤ (C i j : ℚ) / F.ncard ∧ (C i j : ℚ) / F.ncard ≤ 2/3
+    constructor
+    · apply (le_div_iff₀ hn).mpr
+      have hl : (F.ncard : ℚ) ≤ 3 * (C i j : ℚ) := by exact_mod_cast lo
+      linarith
+    · apply (div_le_iff₀ hn).mpr
+      have hh : 3 * (C i j : ℚ) ≤ 2 * (F.ncard : ℚ) := by exact_mod_cast hi
+      linarith
+  refine ⟨R,irr,?_,all,?_,cost F full,?_⟩
+  · intro a b c ab bc
+    have ne : a ≠ c := by
+      intro e
+      subst c
+      have h' : Disjoint {f ∈ F | f a < f b} {f ∈ F | f b < f a} :=
+        Set.disjoint_left.mpr fun _ u v => not_lt_of_ge u.2.le v.2
+      have sub : {f ∈ F | f a < f b} ∪ {f ∈ F | f b < f a} ⊆ F := by
+        rintro f (h|h) <;> exact h.1
+      have sz := Set.ncard_le_ncard sub fin
+      rw [Set.ncard_union_eq h' (fin.sep _) (fin.sep _)] at sz
+      dsimp only [R,C] at ab bc
+      omega
+    exact (all a c ne).resolve_right (not_lt.mpr (noStrongTriangle _ _ _ F fin ab bc))
+  · intro a b lt
+    have e : {f ∈ F | f a < f b} = F := by
+      ext f
+      refine ⟨fun h => h.1, fun hf => ⟨hf,lt_of_le_of_ne (f.monotone lt.le) ?_⟩⟩
+      exact fun h => lt.ne (linExt_injective (σ:=f) ((full f).mp hf) h)
+    dsimp only [R,C]
+    rw [e]
+    omega
+  · let G := {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ)}
+    have flip : (fun a b : Pᵒᵈ => R (OrderDual.ofDual b) (OrderDual.ofDual a)) =
+        (fun a b : Pᵒᵈ => 2 * G.ncard < 3 * {g ∈ G | g a < g b}.ncard) := by
+      funext a b
+      dsimp only [R,C]
+      rw [flip_count F full,flippedTotal F full]
+      rfl
+    rw [flip]
+    exact cost G (fun _ => Iff.rfl)
+end Robust
+
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H2_R1.H3 := by
   intro P i j F full
-  exact fun x y u v a b c d => MixedMarks.cross x y u v a b c d F full
+  exact ⟨fun x y u v a b c d => MixedMarks.cross x y u v a b c d F full,
+    Robust.globalLimits F full⟩
