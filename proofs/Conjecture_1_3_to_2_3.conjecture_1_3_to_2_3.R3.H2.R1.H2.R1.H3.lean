@@ -586,6 +586,103 @@ theorem cross (x y u v : P)
   exact Or.inr (Or.inr (good x y (by omega) q))
 end MixedMarks
 
+
+
+/- A permutation that preserves all comparisons after adding one
+strong comparison has to fix every point.
+Credit @markjspivey-xwisee, with Codex assistance. Apache-2.0. -/
+namespace Robust
+open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
+variable {P : Type} [PartialOrder P] [Finite P]
+
+def Rigid (P : Type) [PartialOrder P] (R : P → P → Prop) : Prop :=
+  ∀ c d, R c d → ∀ e : Equiv.Perm P,
+    (∀ u v, u ≤ v → e u ≤ e v ∨ e u ≤ c ∧ d ≤ e v) → ∀ x, e x = x
+
+omit [PartialOrder P] in
+theorem increasingId (R : P → P → Prop) (ir : ∀ a, ¬ R a a)
+    (tr : ∀ a b c, R a b → R b c → R a c) (all : ∀ a b, a ≠ b → R a b ∨ R b a)
+    (e : Equiv.Perm P) (back : ∀ a b, R (e a) (e b) → R a b) (x : P) :
+    e x = x := by
+  let L (i : P) := {j : P | R j i}
+  have grow (i j : P) (ij : R i j) : (L i).ncard < (L j).ncard := by
+    exact Set.ncard_lt_ncard ⟨fun k h => tr _ _ _ h ij,fun h => ir i (h ij)⟩ (Set.toFinite _)
+  have same : (L x).ncard = (L (e x)).ncard := by
+    refine Set.ncard_congr (fun a _ => e a) ?_ (fun _ _ _ _ h => e.injective h) ?_
+    · intro a ax
+      have ne : e a ≠ e x := by
+        intro h
+        have q := e.injective h
+        subst a
+        exact ir _ ax
+      exact (all _ _ ne).resolve_right (fun h => ir a (tr _ _ _ ax (back _ _ h)))
+    · intro b h
+      obtain ⟨a,rfl⟩ := e.surjective b
+      exact ⟨a,back _ _ h,rfl⟩
+  by_contra hn
+  rcases all _ _ hn with h|h
+  · exact (grow _ _ h).ne same.symm
+  exact (grow _ _ h).ne same
+
+theorem rigid (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (fin : F.Finite) (R : P → P → Prop)
+    (defR : ∀ a b, R a b ↔ 2 * F.ncard < 3 * {f ∈ F | f a < f b}.ncard)
+    (ir : ∀ a, ¬ R a a) (tr : ∀ a b c, R a b → R b c → R a c)
+    (all : ∀ a b, a ≠ b → R a b ∨ R b a) : Rigid P R := by
+  classical
+  intro c d cd e ok
+  refine increasingId R ir tr all e ?_
+  intro a b strong
+  have ne : a ≠ b := by rintro rfl; exact ir _ strong
+  refine (all _ _ ne).resolve_right ?_
+  intro rev
+  let A := {f ∈ F | f c < f d}
+  let B := {f ∈ F | f (e a) < f (e b)}
+  let C := {f ∈ F | f a < f b}
+  let D := {f ∈ F | f b < f a}
+  let φ : (P →o ℕ) → (P →o ℕ) := fun f =>
+    if h : f c < f d then
+      ⟨fun u => f (e u),by
+        intro u v uv
+        rcases ok _ _ uv with le|⟨l,r⟩
+        · exact f.monotone le
+        exact (f.monotone l).trans (h.le.trans (f.monotone r))⟩
+    else f
+  have act (f : P →o ℕ) (h : f ∈ A) (u : P) : φ f u = f (e u) := by
+    unfold φ
+    rw [dif_pos h.2]
+    rfl
+  have image : Set.MapsTo φ (A ∩ B) C := by
+    intro f hf
+    refine ⟨(full _).mpr ?_,by rw [act f hf.1,act f hf.1]; exact hf.2.2⟩
+    rw [← (full f).mp hf.1.1]
+    ext n
+    constructor
+    · rintro ⟨u,rfl⟩
+      exact ⟨e u,(act f hf.1 u).symm⟩
+    · rintro ⟨u,rfl⟩
+      obtain ⟨v,rfl⟩ := e.surjective u
+      exact ⟨v,act f hf.1 v⟩
+  have one : Set.InjOn φ (A ∩ B) := by
+    intro f hf g hg eq
+    ext u
+    obtain ⟨v,rfl⟩ := e.surjective u
+    rw [← act f hf.1,← act g hg.1,eq]
+  have low := Set.ncard_le_ncard_of_injOn φ image one (fin.sep _)
+  have sub : A ∪ B ⊆ F := by rintro _ (h|h) <;> exact h.1
+  have sub' : C ∪ D ⊆ F := by rintro _ (h|h) <;> exact h.1
+  have dis : Disjoint C D := Set.disjoint_left.mpr fun _ h k => not_lt_of_ge h.2.le k.2
+  have ab := Set.ncard_union_add_ncard_inter A B (fin.sep _) (fin.sep _)
+  have up := Set.ncard_le_ncard sub fin
+  have upper := Set.ncard_le_ncard sub' fin
+  rw [Set.ncard_union_eq dis (fin.sep _) (fin.sep _)] at upper
+  have h1 : 2 * F.ncard < 3 * A.ncard := (defR _ _).mp cd
+  have h2 : 2 * F.ncard < 3 * B.ncard := (defR _ _).mp strong
+  have h3 : 2 * F.ncard < 3 * D.ncard := (defR _ _).mp rev
+  omega
+end Robust
+
 namespace Robust
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 open MixedMarks
@@ -743,7 +840,7 @@ theorem flippedTotal (F : Set (P →o ℕ))
 def Coherent (P : Type) [PartialOrder P] (Test : (Q : Type) → [PartialOrder Q] → (Q → Q → Prop) → Prop) :=
   ∃ R : P → P → Prop, (∀ a, ¬ R a a) ∧
     (∀ a b c, R a b → R b c → R a c) ∧ (∀ a b, a ≠ b → R a b ∨ R b a) ∧
-    (∀ a b, a < b → R a b) ∧ Test P R ∧
+    (∀ a b, a < b → R a b) ∧ Rigid P R ∧ Test P R ∧
     Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a))
 
 /-- In the absence of balance one strict total order must pass all the
@@ -786,8 +883,8 @@ theorem globalLimits (F : Set (P →o ℕ))
     · apply (div_le_iff₀ hn).mpr
       have hh : 3 * (C i j : ℚ) ≤ 2 * (F.ncard : ℚ) := by exact_mod_cast hi
       linarith
-  refine ⟨R,irr,?_,all,?_,cost F full,?_⟩
-  · intro a b c ab bc
+  have tr : ∀ a b c, R a b → R b c → R a c := by
+    intro a b c ab bc
     have ne : a ≠ c := by
       intro e
       subst c
@@ -800,6 +897,7 @@ theorem globalLimits (F : Set (P →o ℕ))
       dsimp only [R,C] at ab bc
       omega
     exact (all a c ne).resolve_right (not_lt.mpr (noStrongTriangle _ _ _ F fin ab bc))
+  refine ⟨R,irr,tr,all,?_,rigid F full fin R (fun _ _ => Iff.rfl) irr tr all,cost F full,?_⟩
   · intro a b lt
     have e : {f ∈ F | f a < f b} = F := by
       ext f
@@ -817,6 +915,87 @@ theorem globalLimits (F : Set (P →o ℕ))
       rfl
     rw [flip]
     exact cost G (fun _ => Iff.rfl)
+end Robust
+
+
+
+/- Removing one cover from an order with a nonidentity automorphism.
+The larger order is allowed to have arbitrary height and width.
+Credit @markjspivey-xwisee with Codex assistance. Apache-2.0. -/
+namespace Robust
+variable {P : Type} [PartialOrder P] [Finite P]
+
+omit [Finite P] in
+/-- A critical pair cannot be oriented backwards. The relabeling in
+this direction exchanges the endpoints. -/
+theorem critical (R : P → P → Prop) (rg : Rigid P R) {a b : P}
+    (ne : a ≠ b) (ba : ¬b ≤ a) (lo : ∀ i, i < a → i ≤ b) (hi : ∀ j, b < j → a ≤ j) :
+    ¬ R b a := by
+  classical
+  intro rev
+  apply ne
+  symm
+  rw [← Equiv.swap_apply_left a b]
+  apply rg b a rev (Equiv.swap a b)
+  intro i j ij
+  by_cases eq : i=j
+  · subst j; exact .inl le_rfl
+  have lt := lt_of_le_of_ne ij eq
+  by_cases ia : i=a
+  · subst i
+    rw [Equiv.swap_apply_left]
+    by_cases jb : j=b
+    · subst j; rw [Equiv.swap_apply_right];exact .inr ⟨le_rfl,le_rfl⟩
+    rw [Equiv.swap_apply_of_ne_of_ne (Ne.symm eq) jb]
+    exact .inr ⟨le_rfl,ij⟩
+  by_cases jb : j=b
+  · subst j
+    rw [Equiv.swap_apply_right,Equiv.swap_apply_of_ne_of_ne ia eq]
+    exact .inr ⟨ij,le_rfl⟩
+  by_cases ib : i=b
+  · subst i
+    rw [Equiv.swap_apply_right]
+    by_cases ja : j=a
+    · subst j;rw [Equiv.swap_apply_left]
+      exact False.elim (ba ij)
+    rw [Equiv.swap_apply_of_ne_of_ne ja jb]
+    exact .inl (hi _ lt)
+  rw [Equiv.swap_apply_of_ne_of_ne ia ib]
+  by_cases ja : j=a
+  · subst j; rw [Equiv.swap_apply_left]; exact .inl (lo _ lt)
+  rw [Equiv.swap_apply_of_ne_of_ne ja jb]
+  exact .inl ij
+
+/-- Suppose adding just one missing comparison to P yields Q, which
+has a nonidentity order automorphism. Then P has a balanced pair. -/
+theorem coverDeletion {Q : Type} [PartialOrder Q] (f : P ≃ Q) (a b : P)
+    (missing : ¬a ≤ b)
+    (added : ∀ i j, f i ≤ f j ↔ i ≤ j ∨ i=a ∧ j=b)
+    (g : Q ≃o Q) (z : Q) (moved : g z ≠ z)
+    (F : Set (P →o ℕ)) (full : ∀ w, w ∈ F ↔ Set.range w = Set.Icc 1 (Nat.card P)) :
+    ∃ x y, MixedMarks.Balanced F x y := by
+  by_contra no
+  obtain ⟨R,_,_,all,_,rg,_⟩ := globalLimits F full no
+  have ne : a ≠ b := fun h => missing h.le
+  have ab : f a ≤ f b := (added _ _).mpr (.inr ⟨rfl,rfl⟩)
+  have win : R a b := by
+    refine (all a b ne).resolve_right (critical R rg ne (fun l => ne (f.injective (le_antisymm ab ((added _ _).mpr (.inl l))))) ?_ ?_)
+    · intro i ia
+      exact ((added i b).mp (((added i a).mpr (.inl ia.le)).trans ab)).resolve_right
+        (fun h => ia.ne h.1)
+    intro j bj
+    exact ((added a j).mp (ab.trans ((added b j).mpr (.inl bj.le)))).resolve_right
+      (fun h => bj.ne h.2.symm)
+  let e : Equiv.Perm P := (f.trans g.toEquiv).trans f.symm
+  have fe (i : P) : f (e i) = g (f i) := f.apply_symm_apply _
+  have ok : ∀ i j, i ≤ j → e i ≤ e j ∨ e i ≤ a ∧ b ≤ e j := by
+    intro i j ij
+    have q : f (e i) ≤ f (e j) := by
+      rw [fe,fe]
+      exact g.monotone ((added _ _).mpr (.inl ij))
+    exact ((added _ _).mp q).imp_right (fun h => ⟨h.1.le,h.2.ge⟩)
+  obtain ⟨i,rfl⟩ := f.surjective z
+  exact moved ((fe i).symm.trans (congrArg f (rg _ _ win e ok i)))
 end Robust
 
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H2_R1.H3 := by

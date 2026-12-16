@@ -17,7 +17,13 @@ At cutoff r, take marks with at least r successors. A mark with no
 extra condition has two copies. One earlier witness permits a single
 copy. Even after deleting any r+1 labels the copies have distinct
 representatives. The extra eligible targets with fewer than r successors
-account for the excluded final positions. All H2 tests are structural. -/
+account for the excluded final positions. All H2 tests are structural.
+H3 also proves that adding a single preferred comparison cannot
+make a nonidentity permutation order preserving from P to the enlarged
+order. Precompose the extensions satisfying that comparison. Since more
+than two thirds of the extensions survive, every strong orientation
+pulls back to one of frequency above one third, hence remains strong.
+A finite strict total order has no nonidentity increasing permutation. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -38,37 +44,39 @@ def H1 : Prop :=
 
 def H2 : Prop :=
   ∀ (P : Type) [Finite P] [PartialOrder P]
-  (_nt : ¬ Std.Total (α := P) (· ≤ ·))
+  (_nt : ¬ Std.Total (α := P) (·≤·))
   (_prime : ∀ M : Set P,
-    (∀ z, z ∉ M → ∀ a∈M, ∀ b∈M, (z < a ↔ z < b) ∧ (a < z ↔ b < z)) →
-    M ≠ Set.univ → ∀ a∈M, ∀ b∈M, a ≤ b ∨ b ≤ a)
-  (_fat : ∃ x : P, 7 ≤ Set.ncard {y : P | ¬ x ≤ y ∧ ¬ y ≤ x})
-  (_ns : ¬ ∃ (φ : P ≃o P) (x y : P), x ≠ y ∧ φ x = y ∧ φ y = x)
+    (∀ z, z ∉ M → ∀ a∈M, ∀ b∈M, (z < a ↔ z < b)∧(a < z ↔ b < z)) →
+    M ≠ Set.univ → ∀ a∈M, ∀ b∈M, a≤b ∨ b≤a)
+  (_fat : ∃ x : P, 7≤Set.ncard {y : P | ¬ x≤y∧¬ y≤x})
+  (_ns : ¬ ∃ (φ : P ≃o P) (x y : P), x ≠ y∧φ x = y∧φ y = x)
   (_sm : ∃ z : P, (∃ y : P, y < z) ∧
-    2 * Set.ncard {m : P | (∀ y : P, ¬ y < m) ∧ m < z} ≤ Set.ncard {m : P | ∀ y : P, ¬ y < m})
+    2 * Set.ncard {m : P | (∀ y : P, ¬ y < m)∧m < z}≤Set.ncard {m : P | ∀ y : P, ¬ y < m})
   (_sx : ∃ z : P, (∃ y : P, z < y) ∧
-    2 * Set.ncard {m : P | (∀ y : P, ¬ m < y) ∧ z < m} ≤ Set.ncard {m : P | ∀ y : P, ¬ m < y})
-  (_m : 3 ≤ Set.ncard {m : P | ∀ y : P, ¬ y < m})
+    2 * Set.ncard {m : P | (∀ y : P, ¬ m < y)∧z < m}≤Set.ncard {m : P | ∀ y : P, ¬ m < y})
+  (_m : 3≤Set.ncard {m : P | ∀ y : P, ¬ y < m})
   (_size :
     let D (x y : P) :=
     ∀ r s : ℕ,
-    (∀ z, (y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a) ∨ ¬x ≤ z → r ≤ (Set.Ioi z).ncard) →
-    (∀ z, (z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x) ∨ ¬z ≤ y → s ≤ (Set.Iio z).ncard) →
-    2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard + r < (Set.Ici x).ncard ∧
-    2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard + s < (Set.Iic y).ncard
-    ∀ x y, ¬x ≤ y → ¬y ≤ x → D x y ∨ D y x)
+    (∀ z, (y≤z∧∀ a, a≤z → a≤x ∨ y≤a) ∨ ¬x≤z → r≤(Set.Ioi z).ncard) →
+    (∀ z, (z≤x∧∀ a, z≤a → y≤a ∨ a≤x) ∨ ¬z≤y → s≤(Set.Iio z).ncard) →
+    2 * {z | y≤z∧∀ a, a≤z → a≤x ∨ y≤a}.ncard + r < (Set.Ici x).ncard ∧
+    2 * {z | z≤x∧∀ a, z≤a → y≤a ∨ a≤x}.ncard + s < (Set.Iic y).ncard
+    ∀ x y, ¬x≤y → ¬y≤x → D x y ∨ D y x)
   (_match :
     let Test (Q : Type) [PartialOrder Q] (R : Q → Q → Prop) :=
-      ∀ x y, R x y → ¬x ≤ y → ¬y ≤ x →
-        ∀ (r : ℕ) (E : Finset Q), E.card ≤ r + 1 →
-          let M := {q : Q × Bool | y ≤ q.1 ∧ r ≤ (Set.Ioi q.1).ncard ∧
-            ((∀ a, a ≤ q.1 → a ≤ x ∨ y ≤ a) ∨
-              (q.2 = false ∧ ∃ b, R b x ∧ ∀ a, a ≤ q.1 → a ≤ x ∨ y ≤ a ∨ a ≤ b))}
-          ∃ f : M → Q, Function.Injective f ∧ ∀ q, f q ∉ E ∧
-            ((x ≤ f q ∧ ¬q.val.1 < f q) ∨ (Set.Ioi (f q)).ncard < r)
+      ∀ x y, R x y → ¬x≤y → ¬y≤x →
+        ∀ (r : ℕ) (E : Finset Q), E.card≤r + 1 →
+          let M := {q : Q × Bool | y≤q.1∧r≤(Set.Ioi q.1).ncard ∧
+            ((∀ a, a≤q.1 → a≤x ∨ y≤a) ∨
+              (q.2 = false∧∃ b, R b x∧∀ a, a≤q.1 → a≤x ∨ y≤a ∨ a≤b))}
+          ∃ f : M → Q, Function.Injective f∧∀ q, f q ∉ E ∧
+            ((x≤f q∧¬q.val.1 < f q) ∨ (Set.Ioi (f q)).ncard < r)
     ∃ R : P → P → Prop, (∀ a, ¬ R a a) ∧
-        (∀ a b c, R a b → R b c → R a c) ∧ (∀ a b, a ≠ b → R a b ∨ R b a) ∧
-        (∀ a b, a < b → R a b) ∧ Test P R ∧
+        (∀ a b c, R a b → R b c → R a c)∧(∀ a b, a ≠ b → R a b ∨ R b a) ∧
+        (∀ a b, a < b → R a b) ∧
+        (∀ c d, R c d → ∀ e : Equiv.Perm P,
+          (∀ u v, u≤v → e u≤e v ∨ e u≤c∧d≤e v) → ∀ x, e x=x)∧Test P R ∧
         Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a)))
   (F : Set (P →o ℕ))
     (_F_def : ∀ σ, σ∈F ↔ Set.range σ = Set.Icc 1 (Nat.card P)),
@@ -100,7 +108,9 @@ def H3 : Prop :=
             2 * S.card + r < T.card + ∑ z ∈ S, (B z).card
       ∃ R : P → P → Prop, (∀ a, ¬ R a a) ∧
           (∀ a b c, R a b → R b c → R a c) ∧ (∀ a b, a ≠ b → R a b ∨ R b a) ∧
-          (∀ a b, a < b → R a b) ∧ Test P R ∧
+          (∀ a b, a < b → R a b) ∧
+        (∀ c d, R c d → ∀ e : Equiv.Perm P,
+          (∀ u v, u≤v → e u≤e v ∨ e u≤c ∧ d≤e v) → ∀ x, e x=x) ∧ Test P R ∧
           Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a)))
 
 def H4 : Prop :=
@@ -169,8 +179,8 @@ theorem main : H1 → H2 → H3 → H4 → OMA.R_Conjecture_1_3_to_2_3_conjectur
   apply no
   refine hRest P nt pr fat ns sm sx three ?_ ?_ F full
   case refine_2 =>
-    obtain ⟨R,ir,tr,all,ext,up,dn⟩ := (hCross P F full).2 no
-    exact ⟨R,ir,tr,all,ext,hHall P R up,hHall Pᵒᵈ _ dn⟩
+    obtain ⟨R,ir,tr,all,ext,rig,up,dn⟩ := (hCross P F full).2 no
+    exact ⟨R,ir,tr,all,ext,rig,hHall P R up,hHall Pᵒᵈ _ dn⟩
   change ∀ x y, ¬x ≤ y → ¬y ≤ x → D x y ∨ D y x
   intro x y hxy hyx
   by_cases w : 2*C y x < C x y
