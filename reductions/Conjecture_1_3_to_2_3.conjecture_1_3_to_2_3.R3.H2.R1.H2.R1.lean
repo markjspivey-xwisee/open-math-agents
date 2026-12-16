@@ -10,7 +10,11 @@ least r strict successors, none can occupy the last r ranks. Thus r slots
 per reverse extension are lost. The same argument applies in the dual.
 H2 retains only posets where every incomparable pair passes both strict
 size tests in at least one common direction. This test uses no extension
-counts. The bounds hold for all finite posets, at arbitrary height. -/
+counts. H3 also excludes four linked tests. A label can be marked
+conditionally on a specified earlier comparison. Four tests that
+exclude strong preferences x before u and y before v and then both
+directions of x versus y force one of those three pairs to balance.
+The bounds hold for all finite posets, at arbitrary height. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -50,10 +54,33 @@ def H2 : Prop :=
         2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard + r < (Set.Ici x).ncard ∧
         2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard + s < (Set.Iic y).ncard
       ∀ x y, ¬x ≤ y → ¬y ≤ x → D x y ∨ D y x)
+    (_no_cross :
+    let R (x y b : P) : Prop :=
+      ¬x ≤ y ∧ ¬y ≤ x ∧ ∃ (S T : Finset P) (B : P → Finset P),
+        y ∉ T ∧ S.Nonempty ∧
+        (∀ z ∈ S, y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a ∨ ∃ c ∈ B z, a ≤ c) ∧
+        (∀ z ∈ S, ∀ t, x ≤ t → ¬z < t → t ∈ T) ∧
+        (∀ z ∈ S, ∀ c ∈ B z, c = b) ∧
+        T.card + (∑ z ∈ S, (B z).card) ≤ 2 * S.card
+    ¬ ∃ x y u v, R x u x ∧ R y v y ∧ R x y u ∧ R y x v)
     (total_ext : Set <| OrderHom P ℕ)
     (_total_ext_def : ∀ σ, σ ∈ total_ext ↔ Set.range σ = Set.Icc 1 (Nat.card P)),
     ∃ x y : P, ({σ ∈ total_ext | σ x < σ y}.ncard / total_ext.ncard : ℚ)
       ∈ Set.Icc (1/3) (2/3)
+
+def H3 : Prop :=
+  ∀ (P : Type) [Finite P] [PartialOrder P]
+    (F : Set (P →o ℕ)) (_ : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)),
+    let R (x y b : P) : Prop :=
+      ¬x ≤ y ∧ ¬y ≤ x ∧ ∃ (S T : Finset P) (B : P → Finset P),
+        y ∉ T ∧ S.Nonempty ∧
+        (∀ z ∈ S, y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a ∨ ∃ c ∈ B z, a ≤ c) ∧
+        (∀ z ∈ S, ∀ t, x ≤ t → ¬z < t → t ∈ T) ∧
+        (∀ z ∈ S, ∀ c ∈ B z, c = b) ∧
+        T.card + (∑ z ∈ S, (B z).card) ≤ 2 * S.card
+    ∀ x y u v, R x u x → R y v y → R x y u → R y x v →
+    let G (i j : P) := ({f ∈ F | f i < f j}.ncard / F.ncard : ℚ) ∈ Set.Icc (1/3) (2/3)
+    G x u ∨ G y v ∨ G x y
 
 theorem force_direction (a b s t r : ℕ) (win : 2*b < a) (odds : a*s + b*r ≤ b*t)
     (pos : r < t) : 2*s + r < t := by
@@ -63,8 +90,8 @@ theorem force_direction (a b s t r : ℕ) (win : 2*b < a) (odds : a*s + b*r ≤ 
   have h₂ := Nat.mul_le_mul_left b hn
   nlinarith
 
-theorem main : H1 → H2 → OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1.H2 := by
-  intro hOdds hRest P instF instP nt pr fat ns sm sx three F full
+theorem main : H1 → H2 → H3 → OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1.H2 := by
+  intro hOdds hRest hCross P instF instP nt pr fat ns sm sx three F full
   classical
   have hF : F = {f : P →o ℕ | Set.range f = Set.Icc 1 (Nat.card P)} := Set.ext full
   have fin : F.Finite := hF.symm ▸ linExt_finite
@@ -101,7 +128,14 @@ theorem main : H1 → H2 → OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R
     exact ⟨force_direction _ _ _ _ _ win u up,force_direction _ _ _ _ _ win v dn⟩
   by_contra no
   apply no
-  refine hRest P nt pr fat ns sm sx three ?_ F full
+  refine hRest P nt pr fat ns sm sx three ?_ ?_ F full
+  case refine_2 =>
+    dsimp only
+    rintro ⟨x,y,u,v,a,b,c,d⟩
+    rcases hCross P F full x y u v a b c d with h|h|h
+    · exact no ⟨x,u,h⟩
+    · exact no ⟨y,v,h⟩
+    · exact no ⟨x,y,h⟩
   change ∀ x y, ¬x ≤ y → ¬y ≤ x → D x y ∨ D y x
   intro x y hxy hyx
   by_cases w : 2*C y x < C x y
