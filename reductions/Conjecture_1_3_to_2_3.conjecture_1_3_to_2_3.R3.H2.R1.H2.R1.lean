@@ -4,7 +4,10 @@ import OMAReductions.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1
 /- A two-sided obstruction from marked linear extensions.
 For a proposed strong preference x before y, mark a label above y
 whose predecessors outside the upper cone of y lie below x. H1 bounds
-the odds by the ratio of two sizes in the poset, and gives the dual bound.
+the odds by counting possible marks in the two orientations. If each
+possible source mark and each label outside the upper cone of x has at
+least r strict successors, none can occupy the last r ranks. Thus r slots
+per reverse extension are lost. The same argument applies in the dual.
 H2 retains only posets where every incomparable pair passes both strict
 size tests in at least one common direction. This test uses no extension
 counts. The bounds hold for all finite posets, at arbitrary height. -/
@@ -17,10 +20,13 @@ def H1 : Prop :=
   ∀ (P : Type) [Finite P] [PartialOrder P]
     (F : Set (P →o ℕ)) (_ : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
     (x y : P), ¬x ≤ y → ¬y ≤ x →
+    ∀ r s : ℕ,
+    (∀ z, (y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a) ∨ ¬x ≤ z → r ≤ (Set.Ioi z).ncard) →
+    (∀ z, (z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x) ∨ ¬z ≤ y → s ≤ (Set.Iio z).ncard) →
     let C (u v : P) := {f ∈ F | f u < f v}.ncard
-    C x y * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard ≤
+    C x y * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard + C y x * r ≤
       C y x * (Set.Ici x).ncard ∧
-    C x y * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard ≤
+    C x y * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard + C y x * s ≤
       C y x * (Set.Iic y).ncard
 
 def H2 : Prop :=
@@ -38,16 +44,19 @@ def H2 : Prop :=
     (_three_min : 3 ≤ Set.ncard {m : P | ∀ y : P, ¬ y < m})
     (_separation :
       let D (x y : P) :=
-        2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard < (Set.Ici x).ncard ∧
-        2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard < (Set.Iic y).ncard
+        ∀ r s : ℕ,
+        (∀ z, (y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a) ∨ ¬x ≤ z → r ≤ (Set.Ioi z).ncard) →
+        (∀ z, (z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x) ∨ ¬z ≤ y → s ≤ (Set.Iio z).ncard) →
+        2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard + r < (Set.Ici x).ncard ∧
+        2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard + s < (Set.Iic y).ncard
       ∀ x y, ¬x ≤ y → ¬y ≤ x → D x y ∨ D y x)
     (total_ext : Set <| OrderHom P ℕ)
     (_total_ext_def : ∀ σ, σ ∈ total_ext ↔ Set.range σ = Set.Icc 1 (Nat.card P)),
     ∃ x y : P, ({σ ∈ total_ext | σ x < σ y}.ncard / total_ext.ncard : ℚ)
       ∈ Set.Icc (1/3) (2/3)
 
-theorem force_direction (a b s t : ℕ) (win : 2*b < a) (odds : a*s ≤ b*t)
-    (pos : 0 < t) : 2*s < t := by
+theorem force_direction (a b s t r : ℕ) (win : 2*b < a) (odds : a*s + b*r ≤ b*t)
+    (pos : r < t) : 2*s + r < t := by
   by_contra! hn
   have hs : 0 < s := by omega
   have h₁ := Nat.mul_lt_mul_of_pos_right win hs
@@ -62,13 +71,34 @@ theorem main : H1 → H2 → OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R
   have pos : 0 < F.ncard := (Set.ncard_pos fin).mpr (by rw [hF]; exact linExt_nonempty P)
   let C (x y : P) := {f ∈ F | f x < f y}.ncard
   let D (x y : P) :=
-    2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard < (Set.Ici x).ncard ∧
-    2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard < (Set.Iic y).ncard
+    ∀ r s : ℕ,
+    (∀ z, (y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a) ∨ ¬x ≤ z → r ≤ (Set.Ioi z).ncard) →
+    (∀ z, (z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x) ∨ ¬z ≤ y → s ≤ (Set.Iio z).ncard) →
+    2 * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard + r < (Set.Ici x).ncard ∧
+    2 * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard + s < (Set.Iic y).ncard
   have force (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x) (win : 2*C y x < C x y) :
       D x y := by
-    obtain ⟨u,v⟩ := hOdds P F full x y hxy hyx
-    exact ⟨force_direction _ _ _ _ win u ((Set.ncard_pos (Set.toFinite _)).mpr ⟨x,le_rfl⟩),
-      force_direction _ _ _ _ win v ((Set.ncard_pos (Set.toFinite _)).mpr ⟨y,le_rfl⟩)⟩
+    intro r s hr hs
+    obtain ⟨u,v⟩ := hOdds P F full x y hxy hyx r s hr hs
+    have up : r < (Set.Ici x).ncard := by
+      let S : Set P := {z | ¬x ≤ z}
+      obtain ⟨z,yz,hz,l⟩ := (Set.toFinite S).exists_le_maximal (show y ∈ S from hxy)
+      have sub : Set.Ioi z ⊆ Set.Ici x := by
+        intro a ha
+        by_contra hn
+        exact (show z < a from ha).not_ge (l hn (le_of_lt ha))
+      apply lt_of_le_of_lt (hr z (.inr hz))
+      exact Set.ncard_lt_ncard ⟨sub,fun h => hyx (yz.trans (le_of_lt (h (show x ∈ Set.Ici x from le_rfl))))⟩
+    have dn : s < (Set.Iic y).ncard := by
+      let S : Set P := {z | ¬z ≤ y}
+      obtain ⟨z,zx,hz,l⟩ := (Set.toFinite S).exists_le_minimal (show x ∈ S from hxy)
+      have sub : Set.Iio z ⊆ Set.Iic y := by
+        intro a ha
+        by_contra hn
+        exact (show a < z from ha).not_ge (l hn (le_of_lt ha))
+      apply lt_of_le_of_lt (hs z (.inr hz))
+      exact Set.ncard_lt_ncard ⟨sub,fun h => hyx ((le_of_lt (h (show y ∈ Set.Iic y from le_rfl))).trans zx)⟩
+    exact ⟨force_direction _ _ _ _ _ win u up,force_direction _ _ _ _ _ win v dn⟩
   by_contra no
   apply no
   refine hRest P nt pr fat ns sm sx three ?_ F full

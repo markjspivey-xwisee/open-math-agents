@@ -198,21 +198,92 @@ theorem mark (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
   have eq := inj w (eb.trans ew.1.symm)
   exact ⟨gy,gy.trans_lt gx,t,eq ▸ hb,ht⟩
 
-/-- Put the mark in the product rather than summing over all first-hit ranks. -/
-theorem odds (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
+theorem step_after (i : ℕ) (f : Word P) (z : P) (hz : i+1 < f.val z) :
+    (step i f).val z = f.val z := by
+  change (move i f).val z = _
+  by_cases h : Free i f
+  · rw [moved h, Equiv.swap_apply_of_ne_of_ne (by omega) (by omega)]
+  · rw [fixed h]
+
+theorem sweep_after (i d : ℕ) (f : Word P) (z : P) (hz : i+d < f.val z) :
+    (sweep i d f).val z = f.val z := by
+  induction d generalizing i with
+  | zero => rfl
+  | succ d ih =>
+    have he := ih (i+1) (by omega)
+    change (step i (sweep (i+1) d f)).val z = _
+    rw [step_after _ _ _ (by omega), he]
+
+theorem undo_after (i d : ℕ) (f : Word P) (z : P) (hz : i+d < f.val z) :
+    ((sweep i d).symm f).val z = f.val z := by
+  let g : Word P := (sweep i d).symm f
+  obtain ⟨a,ha⟩ := place g (f.val z) (rank f z).1 (rank f z).2
+  have e : (sweep i d g).val a = f.val z := (sweep_after i d g a (ha ▸ hz)).trans ha
+  rw [show sweep i d g = f from Equiv.apply_symm_apply _ _] at e
+  exact (inj f e) ▸ ha
+
+/-- A strict successor of the source mark lies beyond the marked rank.
+Every exchange fixes it, so it cannot be the output mark. -/
+theorem excludes (f : Word P) (x z t : P) (hz : f.val x < f.val z)
+    (ht : (turn (f.val x) (f.val z) f).val t = f.val z) : ¬ z < t := by
+  intro h
+  have h₁ := f.val.monotone h.le
+  have h₂ : f.val z ≠ f.val t := fun e => h.ne (inj f e)
+  let i := f.val x + 1
+  let d := f.val z - i
+  have e : i+d = f.val z := by dsimp [d,i]; omega
+  let g := sweep i d f
+  let w := step (f.val x) g
+  have eg : g.val t = f.val t := sweep_after i d f t (by omega)
+  have ew : w.val t = f.val t := (step_after _ g t (by omega)).trans eg
+  have out : ((sweep i d).symm w).val t = f.val t :=
+    (undo_after i d w t (by omega)).trans ew
+  exact h₂ (ht.symm.trans out)
+
+/-- A strict successor needs a distinct higher rank. -/
+theorem finish (f : Word P) (z : P) : f.val z + (Set.Ioi z).ncard ≤ Nat.card P := by
+  have bound : (Set.Ioi z).ncard ≤ (Set.Icc (f.val z + 1) (Nat.card P)).ncard := by
+    refine Set.ncard_le_ncard_of_injOn f.val ?_ (inj f).injOn
+    intro a ha
+    have hl : z < a := ha
+    have he := f.val.monotone hl.le
+    have ne : f.val z ≠ f.val a := fun q => hl.ne (inj f q)
+    exact ⟨by omega,(rank f a).2⟩
+  rw [Set.ncard_Icc_nat] at bound
+  have := (rank f z).2
+  omega
+
+/-- Restrict the source marks to any safe set S. The target set T
+may omit every common strict successor of S. If all source marks and
+all points outside T finish early, discard the final r ranks as well. -/
+theorem restricted (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
+    (S T : Set P) (miss : y ∉ T)
+    (good : ∀ z ∈ S, y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a)
+    (keep : ∀ z ∈ S, ∀ t, x ≤ t → ¬z < t → t ∈ T)
+    (r : ℕ) (late : ∀ z : P, z ∈ S ∨ z ∉ T → r ≤ (Set.Ioi z).ncard)
     (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
-    {f ∈ F | f x < f y}.ncard * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard ≤
-      {f ∈ F | f y < f x}.ncard * (Set.Ici x).ncard := by
+    {f ∈ F | f x < f y}.ncard * S.ncard +
+      {f ∈ F | f y < f x}.ncard * r ≤ {f ∈ F | f y < f x}.ncard * T.ncard := by
   classical
-  let A := {f ∈ F | f x < f y} ×ˢ {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}
-  let B := {f ∈ F | f y < f x} ×ˢ Set.Ici x
+  let A := {f ∈ F | f x < f y} ×ˢ S
+  let G := {f ∈ F | f y < f x}
+  let B := G ×ˢ T
+  let E := {q ∈ B | q.1 q.2 + r ≤ Nat.card P}
   have maps (p : (P →o ℕ) × P) (hp : p ∈ A) :
-      ∃ q ∈ B, q.1 y = p.1 x ∧ q.1 q.2 = p.1 p.2 ∧
+      ∃ q ∈ E, q.1 y = p.1 x ∧ q.1 q.2 = p.1 p.2 ∧
         q.1 = (turn (p.1 x) (p.1 p.2) (P := P) ⟨p.1,(full _).mp hp.1.1⟩).val := by
     let f : Word P := ⟨p.1,(full _).mp hp.1.1⟩
     let g := turn (p.1 x) (p.1 p.2) f
-    obtain ⟨he,hl,t,ht,ek⟩ := mark x y hxy hyx f hp.1.2 p.2 hp.2.1 hp.2.2
-    exact ⟨(g.val,t),⟨⟨(full _).mpr g.property,hl⟩,ht⟩,he,ek,rfl⟩
+    have hz := good p.2 hp.2
+    obtain ⟨he,hl,t,ht,ek⟩ := mark x y hxy hyx f hp.1.2 p.2 hz.1 hz.2
+    have high : f.val x < f.val p.2 := lt_of_lt_of_le hp.1.2 (f.val.monotone hz.1)
+    have ok := keep p.2 hp.2 t ht (excludes f x p.2 t high ek)
+    have lim : g.val t + r ≤ Nat.card P := by
+      have b := finish f p.2
+      have h := late p.2 (.inl hp.2)
+      have eq : g.val t = f.val p.2 := ek
+      omega
+    exact ⟨(g.val,t),⟨⟨⟨(full _).mpr g.property,hl⟩,ok⟩,lim⟩,he,ek,rfl⟩
   choose q hq he hk ht using maps
   let φ := fun p => if hp : p ∈ A then q p hp else p
   have onA (p) (hp : p ∈ A) : φ p = q p hp := dif_pos hp
@@ -235,9 +306,54 @@ theorem odds (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
   have fin : F.Finite := by
     rw [show F = {ξ : P →o ℕ | Set.range ξ = Set.Icc 1 (Nat.card P)} from Set.ext full]
     exact linExt_finite
-  have small : B.Finite := (fin.sep _).prod (Set.toFinite _)
-  rw [← Set.ncard_prod, ← Set.ncard_prod]
-  exact Set.ncard_le_ncard_of_injOn φ (fun p hp => onA p hp ▸ hq p hp) one small
+  have gf : G.Finite := fin.sep _
+  have small : B.Finite := gf.prod (Set.toFinite _)
+  have sub : E ⊆ B := fun _ h => h.1
+  have into : A.ncard ≤ E.ncard :=
+    Set.ncard_le_ncard_of_injOn φ (fun p hp => onA p hp ▸ hq p hp) one (small.subset sub)
+  let I := Set.Icc (Nat.card P - r + 1) (Nat.card P)
+  have hr : r ≤ Nat.card P :=
+    (late y (.inr miss)).trans (Set.ncard_le_card _)
+  have ic : I.ncard = r := by
+    dsimp [I]
+    rw [Set.ncard_Icc_nat]
+    omega
+  let label := fun q : (P →o ℕ) × P => (q.1,q.1 q.2)
+  have cover : G ×ˢ I ⊆ label '' (B \ E) := by
+    rintro ⟨g,k⟩ ⟨hg,hk⟩
+    have hl : Nat.card P - r + 1 ≤ k := hk.1
+    have hu : k ≤ Nat.card P := hk.2
+    have hg' : g ∈ F := hg.1
+    let w : Word P := ⟨g,(full _).mp hg'⟩
+    obtain ⟨t,ht⟩ := place w k (by omega) hu
+    have above : t ∈ T := by
+      by_contra hn
+      have := late t (.inr hn)
+      have e := finish w t
+      omega
+    have eq : g t = k := ht
+    refine ⟨(g,t),⟨⟨hg,above⟩,?_⟩,Prod.ext rfl eq⟩
+    intro h
+    have e : g t + r ≤ Nat.card P := h.2
+    omega
+  have rem := (Set.ncard_le_ncard cover (small.sdiff.image label)).trans
+    (Set.ncard_image_le small.sdiff)
+  rw [Set.ncard_prod,ic] at rem
+  have size := Set.ncard_sdiff_add_ncard B E small (small.subset sub)
+  rw [Set.union_eq_self_of_subset_right sub] at size
+  have final : A.ncard + G.ncard * r ≤ B.ncard := by omega
+  dsimp only [A,B,G] at final
+  rw [Set.ncard_prod,Set.ncard_prod] at final
+  exact final
+
+theorem clipped (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
+    (r : ℕ) (late : ∀ z : P, (y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a) ∨ ¬x ≤ z →
+       r ≤ (Set.Ioi z).ncard)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    {f ∈ F | f x < f y}.ncard * {z | y ≤ z ∧ ∀ a, a ≤ z → a ≤ x ∨ y ≤ a}.ncard +
+      {f ∈ F | f y < f x}.ncard * r ≤ {f ∈ F | f y < f x}.ncard * (Set.Ici x).ncard := by
+  exact restricted x y hxy hyx _ (Set.Ici x) hxy
+    (fun _ h => h) (fun _ _ _ h _ => h) r late F full
 
 end MarkedExtension
 
@@ -303,16 +419,19 @@ theorem flip_count (F : Set (P →o ℕ))
     exact (flip_order hg (OrderDual.toDual x) (OrderDual.toDual y)).mpr hb
 
 theorem dual_odds [Finite P] (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
+    (s : ℕ) (late : ∀ z, (z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x) ∨ ¬z ≤ y →
+      s ≤ (Set.Iio z).ncard)
     (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
-    {f ∈ F | f x < f y}.ncard * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard ≤
+    {f ∈ F | f x < f y}.ncard * {z | z ≤ x ∧ ∀ a, z ≤ a → y ≤ a ∨ a ≤ x}.ncard +
+      {f ∈ F | f y < f x}.ncard * s ≤
       {f ∈ F | f y < f x}.ncard * (Set.Iic y).ncard := by
   rw [flip_count F full x y, flip_count F full y x]
-  exact odds (OrderDual.toDual y) (OrderDual.toDual x) hxy hyx
+  exact clipped (OrderDual.toDual y) (OrderDual.toDual x) hxy hyx s late
     {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ)} (fun _ => Iff.rfl)
 
 end MarkedExtension
 
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H2_R1.H1 := by
-  intro P instF instP F full x y hxy hyx
-  exact ⟨MarkedExtension.odds x y hxy hyx F full,
-    MarkedExtension.dual_odds x y hxy hyx F full⟩
+  intro P instF instP F full x y hxy hyx r s hr hs
+  exact ⟨MarkedExtension.clipped x y hxy hyx r hr F full,
+    MarkedExtension.dual_odds x y hxy hyx s hs F full⟩
