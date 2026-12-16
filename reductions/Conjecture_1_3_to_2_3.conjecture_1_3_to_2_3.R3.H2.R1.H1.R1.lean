@@ -9,9 +9,12 @@ H2 describes the branches above the minimum that usually comes first.
 E w z says that z beats w but all its exclusive successors usually lose
 to w, and z has two distinct covers outside the upper cone of w.
 H3 is the remaining case after the first two obstructions and the
-structural exclusion from H4. H4 proves balance of the two minima by
-moving earlier one or two labels whose latest ranks are bounded.
-The number of other elements is unrestricted.
+directional obstruction from H4. If the second minimum must occur by
+position four, one may use a single early witness, two fixed witnesses,
+or weights on arbitrarily many elements available after the two minima.
+The preferred minimum has no rank restriction. The balanced pair may
+be a different pair. The earlier more specific theorem on the minima
+and its sharp rank-seven bound are retained in the proof file.
 All comparisons refer to the same uniform family of linear extensions. -/
 namespace OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1
 
@@ -54,20 +57,17 @@ def H2 : Prop :=
 def H3 : Prop :=
   ∀ (P : Type) [Finite P] [PartialOrder P],
   (¬ Std.Total (α := P) (· ≤ ·)) →
-  (∀ M : Set P, (∀ z, z ∉ M → ∀ a ∈ M, ∀ b ∈ M, (z < a ↔ z < b) ∧ (a < z ↔ b < z)) →
-    M≠Set.univ → ∀ a ∈ M, ∀ b ∈ M, a≤b ∨ b≤a) →
+  (∀ M : Set P, (∀ z, z ∉ M → ∀ a∈M, ∀ b∈M, (z < a ↔ z < b) ∧ (a < z ↔ b < z)) →
+    M≠Set.univ → ∀ a∈M, ∀ b∈M, a≤b ∨ b≤a) →
   (∃ x : P, 7≤Set.ncard {y : P | ¬x≤y ∧ ¬y≤x}) →
   (¬∃ (e : P ≃o P) (x y : P), x≠y ∧ e x=y ∧ e y=x) →
   (∃ z : P, (∃ y, y < z) ∧ 2*Set.ncard {m : P | (∀ y, ¬y < m) ∧ m < z} ≤ Set.ncard {m : P | ∀ y, ¬y < m}) →
   (∃ z : P, (∃ y, z < y) ∧ 2*Set.ncard {m : P | (∀ y, ¬m < y) ∧ z < m} ≤ Set.ncard {m : P | ∀ y, ¬m < y}) →
   Set.ncard {m : P | ∀ p, ¬p < m} = 2 →
   let L (z : P) := Nat.card P - (Set.Ioi z).ncard
-  (¬∃ x y b : P, (∀ a, ¬a < x) ∧ (∀ a, ¬a < y) ∧ x≠y ∧ (∀ a, x≤a ∨ y≤a) ∧
-    L x≤3 ∧ L y≤4 ∧ y < b ∧ ¬x≤b ∧ (∀ a, a < b → a=x ∨ a=y) ∧
-    (L b≤7 ∨ (L b≤9 ∧ ∃ c, b≠c ∧ y < c ∧ (∀ a, a < c → a=x ∨ a=y) ∧ L c≤11))) →
-  ∀ F : Set (P →o ℕ), (∀ f, f ∈ F ↔ Set.range f=Set.Icc 1 (Nat.card P)) →
+  ∀ F : Set (P →o ℕ), (∀ f, f∈F ↔ Set.range f=Set.Icc 1 (Nat.card P)) →
   let n := F.ncard
-  let C (x y : P) := {f ∈ F | f x < f y}.ncard
+  let C (x y : P) := {f∈F | f x < f y}.ncard
   let A (x y : P) := 2*n < 3*C x y
   let N (x y : P) := A x y ∧ ∀ t, A x t → t=y ∨ A y t
   let V (z w : P) := ¬z≤w ∧ ¬w≤z ∧ ∀ p, p < z → p < w
@@ -77,9 +77,13 @@ def H3 : Prop :=
   let D (z w c : P) := z⋖c ∧ ¬w≤c ∧ ∀ p, p < c → p≤z
   ((∃ x y, N x y ∧ 280/1000 < (C y x : ℚ)/n) ∧
     ∀ h : F.Finite,
-    let S (x : P) := ∑ f ∈ h.toFinset, (f x : ℚ)
+    let S (x : P) := ∑ f∈h.toFinset, (f x : ℚ)
     ∀ x y, A x y → S x + 1/2*n < S y ∧ (S y≤S x + n → N x y)) →
   (∃ x w, (∀ p, ¬p < x) ∧ (∀ p, ¬p < w) ∧ B x w ∧
+    (let J (b : P) := w < b ∧ ∀ a, a < b → a=x ∨ a=w
+     L w≤4 → ¬((∃ b, J b ∧ ¬x≤b ∧ (L b≤8 ∨ (L b≤9 ∧ ∃ c, b≠c ∧ J c ∧ L c≤11))) ∨
+      (∃ (S : Finset P) (v : P → ℕ) (q : ℕ), 0 < q ∧ q≤∑ b∈S, v b ∧
+        ∀ b∈S, J b ∧ (v b*(L b-2)≤2*q ∨ (¬x≤b ∧ v b*(L b-2)≤5*q))))) ∧
     ((∃ y z, E w y ∧ E w z ∧ ¬y≤z ∧ ¬z≤y ∧
     ((∃ v, E w v ∧ ¬v≤y ∧ ¬y≤v ∧ ¬v≤z ∧ ¬z≤v) ∨
      3 ≤ {a | Minimal (fun t => ¬w≤t ∧ ¬B t w) a}.ncard)) ∨
@@ -87,30 +91,34 @@ def H3 : Prop :=
     ((∃ c d, D z w c ∧ D z w d ∧ B c d) ∨
      ((∃ c, D z w c) ∧ 3 ≤ {t | V t z ∧ t≠w}.ncard) ∨
      6 ≤ {t | V t z ∧ t≠w}.ncard)))) →
-  ∃ x y : P, (C x y / n : ℚ) ∈ Set.Icc (1/3) (2/3)
+  ∃ x y : P, (C x y / n : ℚ)∈Set.Icc (1/3) (2/3)
 
 def H4 : Prop :=
-  ∀ (P : Type) [Finite P] [PartialOrder P] (x y b : P),
+  ∀ (P : Type) [Finite P] [PartialOrder P] (x w : P),
+    Set.ncard {m : P | ∀ p, ¬p < m} = 2 →
+    (∀ a, ¬a < x) → (∀ a, ¬a < w) → x ≠ w →
     let L (z : P) := Nat.card P - (Set.Ioi z).ncard
-    ((∀ a, ¬a<x) ∧ (∀ a, ¬a<y) ∧ x≠y ∧ (∀ a, x≤a ∨ y≤a) ∧
-      L x ≤ 3 ∧ L y ≤ 4 ∧ y<b ∧ ¬x≤b ∧ (∀ a, a<b → a=x ∨ a=y) ∧
-      (L b ≤ 7 ∨ (L b ≤ 9 ∧ ∃ c, b≠c ∧ y<c ∧ (∀ a, a<c → a=x ∨ a=y) ∧ L c ≤ 11))) →
-    ∀ F : Set (P →o ℕ), (∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) →
-    ({f ∈ F | f x < f y}.ncard / F.ncard : ℚ) ∈ Set.Icc (1/3) (2/3)
+    let J (b : P) := w < b ∧ ∀ a, a < b → a=x ∨ a=w
+    L w ≤ 4 → ((∃ b, J b ∧ ¬x≤b ∧ (L b≤8 ∨ (L b≤9 ∧ ∃ c, b≠c ∧ J c ∧ L c≤11))) ∨
+      (∃ (S : Finset P) (v : P → ℕ) (q : ℕ), 0 < q ∧ q≤∑ b ∈ S, v b ∧
+        ∀ b ∈ S, J b ∧ (v b*(L b-2)≤2*q ∨ (¬x≤b ∧ v b*(L b-2)≤5*q)))) →
+    ∀ F : Set (P →o ℕ), (∀ f, f ∈ F ↔ Set.range f=Set.Icc 1 (Nat.card P)) →
+    2 * F.ncard < 3 * {f ∈ F | f x < f w}.ncard →
+    ∃ a c : P, ({f ∈ F | f a < f c}.ncard / F.ncard : ℚ) ∈ Set.Icc (1/3) (2/3)
 
 theorem main : H1 → H2 → H3 → H4 → OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1.H1 := by
   intro hRank hBranch hRest hWindow P instF instP nt pr fat ns sm sx two F full
   classical
-  let L (z : P) := Nat.card P - (Set.Ioi z).ncard
-  by_cases hw : ∃ x y b : P, (∀ a, ¬a<x) ∧ (∀ a, ¬a<y) ∧ x≠y ∧ (∀ a, x≤a ∨ y≤a) ∧
-      L x ≤ 3 ∧ L y ≤ 4 ∧ y<b ∧ ¬x≤b ∧ (∀ a, a<b → a=x ∨ a=y) ∧
-      (L b ≤ 7 ∨ (L b ≤ 9 ∧ ∃ c, b≠c ∧ y<c ∧ (∀ a, a<c → a=x ∨ a=y) ∧ L c ≤ 11))
-  · obtain ⟨x,y,b,h⟩ := hw
-    exact ⟨x,y,hWindow P x y b h F full⟩
   rcases hRank P nt F full with ⟨x,y,_,hit⟩ | ranks
   · exact ⟨x,y,hit⟩
   rcases hBranch P two F full with ⟨x,y,_,hit⟩ | branches
   · exact ⟨x,y,hit⟩
-  exact hRest P nt pr fat ns sm sx two hw F full ranks branches
+  obtain ⟨x,w,hx,hw,hb,hbr⟩ := branches
+  by_contra no
+  apply no
+  refine hRest P nt pr fat ns sm sx two F full ranks ⟨x,w,hx,hw,hb,?_,hbr⟩
+  dsimp only
+  intro sy witness
+  exact no (hWindow P x w two hx hw (fun e => hb.1 e.le) sy witness F full hb.2.2.2)
 
 end OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1

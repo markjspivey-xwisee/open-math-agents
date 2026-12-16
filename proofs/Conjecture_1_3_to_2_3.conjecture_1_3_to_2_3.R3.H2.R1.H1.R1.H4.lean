@@ -813,12 +813,383 @@ theorem eighthPair (x y b a c : P) (hx : ∀ z, ¬z < x) (hy : ∀ z, ¬z < y)
   exact fraction acn (by omega) (by omega) F full
 
 end MixedMarks.Eighth
+
+/- A directional extension. If x wins by more than two to one and y
+is forced into the first four places, inspect the two other points
+outside the upper set of y. A chain gives a direct comparison with y.
+For incomparable points, sufficiently many early successors of y force
+those two points to balance. An integer weight represents its share
+of one common denominator. The summation lemma is from PR 303236. -/
+namespace MixedMarks
+theorem fiberSize {α β : Type} (S : Finset β) (U : β → Set α)
+    (fin : ∀ b, (U b).Finite) :
+    {q : α × β | q.2 ∈ S ∧ q.1 ∈ U q.2}.ncard = ∑ b ∈ S, (U b).ncard := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simp
+  | @insert a S ha ih =>
+    let A := U a ×ˢ ({a} : Set β)
+    let D := {q : α × β | q.2 ∈ S ∧ q.1 ∈ U q.2}
+    have e : {q : α × β | q.2 ∈ insert a S ∧ q.1 ∈ U q.2} = A ∪ D := by
+      ext ⟨x,b⟩
+      simp only [A,D,Set.mem_ofPred_eq,Finset.mem_insert,Set.mem_union,Set.mem_prod,
+        Set.mem_singleton_iff]
+      by_cases h : b = a
+      · subst b
+        simp
+      · simp [h]
+    have d : Disjoint A D := by
+      refine Set.disjoint_left.mpr ?_
+      rintro ⟨x,b⟩ ⟨_,hb⟩ ⟨hs,_⟩
+      exact ha ((show b = a from hb) ▸ (show b ∈ S from hs))
+    have fd : D.Finite := by
+      apply Set.Finite.subset (((S.finite_toSet).biUnion (t := U) (fun b _ => fin b)).prod S.finite_toSet)
+      intro q h
+      exact ⟨Set.mem_biUnion h.1 h.2,h.1⟩
+    rw [e, Set.ncard_union_eq d ((fin a).prod (Set.finite_singleton _)) fd,
+       Finset.sum_insert ha, show D.ncard = _ from ih]
+    simp [A,Set.ncard_prod]
+end MixedMarks
+
+/- Weighted early successors for a strongly preferred minimum.
+Credit @markjspivey-xwisee, with Codex assistance. Apache-2.0. -/
+namespace MixedMarks.Weighted
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P] {x y b : P}
+
+noncomputable def L (z : P) := Nat.card P - (Set.Ioi z).ncard
+
+def Score (x y : P) :=
+  ∃ (S : Finset P) (w : P → ℕ) (q : ℕ), 0 < q ∧ q ≤ ∑ b ∈ S, w b ∧
+    ∀ b ∈ S, y < b ∧ ready x y b ∧
+      (w b * (L b - 2) ≤ 2*q ∨ (¬x ≤ b ∧ w b * (L b - 2) ≤ 5*q))
+
+theorem frontCap (hb : ready x y b) (yb : y < b) :
+    (W x y).ncard ≤ (L b - 2) * (front x y b).ncard := by
+  let φ := fun f : Word P => (advance P 3 (f.val b) f, f.val b)
+  have into : Set.MapsTo φ (W x y) (front x y b ×ˢ Set.Icc 3 (L b)) := by
+    intro f hf
+    have low := strictly f yb
+    have ey := hf.2
+    have top := finish f b
+    have h := advance_rank (i:=3) f b (by omega) rfl (by omega) (readyIn hb hf)
+    exact ⟨⟨keepW hf _ _ le_rfl,h.1⟩,show 3 ≤ f.val b by omega,
+      show f.val b ≤ L b by unfold L; omega⟩
+  have one : Set.InjOn φ (W x y) := by
+    intro f _ g _ e
+    have u : f.val b = g.val b := congrArg Prod.snd e
+    have d : advance P 3 (f.val b) f = advance P 3 (g.val b) g := congrArg Prod.fst e
+    rw [u] at d
+    exact (advance P _ _).injective d
+  have h := Set.ncard_le_ncard_of_injOn _ into one
+    ((Set.toFinite _).prod (Set.finite_Icc _ _))
+  rw [Set.ncard_prod,Set.ncard_Icc_nat,mul_comm,show L b + 1 - 3 = L b - 2 by omega] at h
+  exact h
+
+theorem budget (xy : ¬x ≤ y) (yx : ¬y ≤ x) (sc : Score x y) :
+    (W x y).ncard + 2 * (gap x y 3).ncard + 3 * (W x y).ncard ≤
+    2 * (W x y).ncard + 3 * (Lead y x).ncard := by
+  classical
+  obtain ⟨S,w,q,pos,big,h⟩ := sc
+  let H (d : P) := (front x y d).ncard
+  let I := S.filter (fun d => ¬x ≤ d)
+  let U (J : Finset P) := {f : Word P | ∃ d ∈ J, f ∈ front x y d}
+  have count (J : Finset P) : (∑ d ∈ J, H d) ≤ (U J).ncard := by
+    rw [show (∑ d ∈ J, H d) = _ from
+      (MixedMarks.fiberSize J (front x y) (fun _ => Set.toFinite _)).symm]
+    refine Set.ncard_le_ncard_of_injOn Prod.fst ?_ ?_ (Set.toFinite _)
+    · exact fun z hz => ⟨z.2,hz.1,hz.2⟩
+    · rintro ⟨f,d⟩ hf ⟨g,e⟩ hg eq
+      change f = g at eq
+      subst g
+      have ne : d = e := inj f (hf.2.2.trans hg.2.2.symm)
+      rw [ne]
+  have a : (gap x y 3).ncard + (∑ d ∈ S, H d) ≤ (W x y).ncard := by
+    have dis : Disjoint (gap x y 3) (U S) := by
+      apply Set.disjoint_left.mpr
+      rintro f hf ⟨d,dh,fd⟩
+      exact (hf.2 d (h d dh).1).ne fd.2.symm
+    have sub : gap x y 3 ∪ U S ⊆ W x y := by
+      rintro f (hf|⟨d,_,hf⟩) <;> exact hf.1
+    have bound := Set.ncard_mono sub
+    rw [Set.ncard_union_eq dis] at bound
+    exact (Nat.add_le_add_left (count S) _).trans bound
+  have b : (W x y).ncard + (∑ d ∈ I, H d) ≤ (Lead y x).ncard := by
+    have first := flipSize xy yx
+    have moves : Set.MapsTo ((step 1).trans (step 2)) (U I) (layer y x 3) := by
+      rintro f ⟨d,hd,hf⟩
+      obtain ⟨mem,xd⟩ := Finset.mem_filter.mp hd
+      have dx : ¬d ≤ x := fun le => yx ((h d mem).1.le.trans le)
+      have ex : (step 1 f).val x = 2 := (exchange (i:=1) hf.1.1 hf.1.2 xy yx).1
+      have ey : (step 1 f).val y = 1 := (exchange (i:=1) hf.1.1 hf.1.2 xy yx).2
+      have ed : (step 1 f).val d = 3 := (step_after 1 f d (by rw [hf.2]; omega)).trans hf.2
+      have ex' : (step 2 (step 1 f)).val x = 3 := (exchange (i:=2) ex ed xd dx).1
+      have ey' : (step 2 (step 1 f)).val y = 1 := (step_lt 2 _ _ (by omega)).trans ey
+      exact ⟨show (step 2 (step 1 f)).val y < (step 2 (step 1 f)).val x by omega,ex'⟩
+    have t := Set.ncard_le_ncard_of_injOn _ moves
+      ((step 1).trans (step 2)).injective.injOn
+    have dis : Disjoint (W y x) (layer y x 3) :=
+      Set.disjoint_left.mpr fun f h g => absurd (h.2.symm.trans g.2) (by decide)
+    have sub : W y x ∪ layer y x 3 ⊆ Lead y x := by
+      rintro f (hf|hf)
+      · change f.val y < f.val x
+        rw [hf.1, hf.2]; omega
+      · exact hf.1
+    have v := Set.ncard_mono sub
+    rw [Set.ncard_union_eq dis] at v
+    exact (Nat.add_le_add first ((count I).trans t)).trans v
+  have per (d : P) (hd : d ∈ S) :
+      w d * (W x y).ncard ≤ q * (2 * H d + 3 * (if ¬x ≤ d then H d else 0)) := by
+    obtain ⟨yd,rd,k⟩ := h d hd
+    have t := Nat.mul_le_mul_left (w d) (frontCap rd yd)
+    change w d * (W x y).ncard ≤ w d * ((L d - 2) * H d) at t
+    rw [← mul_assoc] at t
+    rcases k with v|⟨xd,v⟩
+    · apply (t.trans (Nat.mul_le_mul_right _ v)).trans
+      rw [mul_comm 2 q, mul_assoc]
+      exact Nat.mul_le_mul_left q (Nat.le_add_right _ _)
+    · rw [if_pos xd]
+      have z := t.trans (Nat.mul_le_mul_right _ v)
+      rw [mul_comm 5 q,mul_assoc] at z
+      rwa [show 2 * H d + 3 * H d = 5 * H d by omega]
+  have all := Finset.sum_le_sum (s:=S) per
+  rw [← Finset.sum_mul,← Finset.mul_sum,Finset.sum_add_distrib,← Finset.mul_sum,
+      ← Finset.mul_sum,← Finset.sum_filter] at all
+  have ww := (Nat.mul_le_mul_right _ big).trans all
+  have k : (W x y).ncard ≤ 2 * (∑ d ∈ S, H d) + 3 * (∑ d ∈ I, H d) :=
+    Nat.le_of_mul_le_mul_left ww pos
+  omega
+end MixedMarks.Weighted
+
+
+namespace MixedMarks.Weighted
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P] {x y a c : P}
+
+theorem toLead (x y : P) (ne : x ≠ y) (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (win : 2 * F.ncard < 3 * {f ∈ F | f x < f y}.ncard) :
+    2 * (Lead y x).ncard < (Lead x y).ncard := by
+  have eq : F = Subtype.val '' (Set.univ : Set (Word P)) := by
+    ext f
+    exact ⟨fun hf => ⟨⟨f,(full _).mp hf⟩,trivial,rfl⟩,by
+      rintro ⟨g,_,rfl⟩
+      exact (full _).mpr g.property⟩
+  have card : F.ncard = Nat.card (Word P) := by
+    rw [eq,Set.ncard_image_of_injective _ Subtype.val_injective,Set.ncard_univ]
+  rw [lead_eq x y F full,card] at win
+  have h := pairSum x y ne
+  omega
+
+/-- The only way y can still be missing at the fourth position,
+after moving it to the second, reveals every point outside its upper set. -/
+theorem outside (yx : ¬y ≤ x) (sy : L y ≤ 4)
+    (later : ∃ b, y < b) (nonempty : 0 < (gap x y 4).ncard) :
+    ∃ a c, x ≠ a ∧ x ≠ c ∧ a ≠ c ∧ ¬y ≤ a ∧ ¬y ≤ c ∧
+      ∀ z, ¬y ≤ z → z = x ∨ z = a ∨ z = c := by
+  classical
+  obtain ⟨f,hf⟩ := (Set.ncard_pos (Set.toFinite _)).mp nonempty
+  obtain ⟨b,hb⟩ := later
+  have high := hf.2 b hb
+  have long := (rank f b).2
+  obtain ⟨a,ha⟩ := place f 3 (by decide) (by omega)
+  obtain ⟨c,hc⟩ := place f 4 (by decide) (by omega)
+  have ex := hf.1.1
+  have ey := hf.1.2
+  have ax : x ≠ a := by intro e; subst a; omega
+  have cx : x ≠ c := by intro e; subst c; omega
+  have ac : a ≠ c := by intro e; subst c; omega
+  have ya : ¬y ≤ a := by
+    intro le
+    have := hf.2 a (lt_of_le_of_ne le (by intro h; subst a; omega))
+    omega
+  have yc : ¬y ≤ c := by
+    intro le
+    have := hf.2 c (lt_of_le_of_ne le (by intro h; subst c; omega))
+    omega
+  refine ⟨a,c,ax,cx,ac,ya,yc,?_⟩
+  let J : Set P := {y,x,a,c}
+  have bound := Set.ncard_add_ncard_compl (Set.Ioi y)
+  unfold L at sy
+  have sz : J.ncard = 4 := by
+    have h1 : y ∉ ({x,a,c} : Set P) := by
+      simp only [Set.mem_insert_iff, Set.mem_singleton_iff]
+      rintro (rfl|rfl|rfl) <;> exact absurd le_rfl (by assumption)
+    have h2 : x ∉ ({a,c} : Set P) := by simp [ax,cx]
+    rw [show J = insert y {x,a,c} from rfl,Set.ncard_insert_of_notMem h1,
+      Set.ncard_insert_of_notMem h2,Set.ncard_pair ac]
+  have sub : J ⊆ (Set.Ioi y)ᶜ := by
+    intro z hz
+    rcases (show z=y ∨ z=x ∨ z=a ∨ z=c from hz) with rfl|rfl|rfl|rfl
+    · exact lt_irrefl _
+    · exact fun h => yx (le_of_lt h)
+    · exact fun h => ya (le_of_lt h)
+    · exact fun h => yc (le_of_lt h)
+  have eq := Set.eq_of_subset_of_ncard_le sub (by omega)
+  intro z hz
+  have mem : z ∈ J := by rw [eq]; exact fun h => hz (le_of_lt h)
+  exact (show z=y ∨ z=x ∨ z=a ∨ z=c from mem).resolve_left (fun e => hz e.ge)
+
+/-- If a is below the other outside point, placing a before y
+is exactly the excess over words starting with x,y. -/
+theorem chainPair (base : ∀ z, x ≤ z ∨ y ≤ z)
+    (xy : ¬x ≤ y) (yx : ¬y ≤ x) (hy : ∀ z, ¬z < y)
+    (sy : Nat.card P ≤ (Set.Ioi y).ncard + 4)
+    (win : 2 * (Lead y x).ncard < (Lead x y).ncard)
+    (xa : x ≠ a) (ya : ¬ y ≤ a) (ac : a ≤ c)
+    (rest : ∀ z, ¬y ≤ z → z=x ∨ z=a ∨ z=c)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    Balanced F a y := by
+  have xlt : x < a := lt_of_le_of_ne ((base a).resolve_right ya) xa
+  have eq : Lead a y = Lead x y \ W x y := by
+    ext f
+    constructor
+    · intro h
+      have ay : f.val a < f.val y := h
+      have xbefore := strictly f xlt
+      exact ⟨show f.val x < f.val y by omega,fun w => by
+        have := w.1; have := w.2; omega⟩
+    · rintro ⟨h,w⟩
+      have ex := starts base h
+      have ylate : 2 < f.val y := by
+        have p : f.val x < f.val y := h
+        by_contra! nh
+        exact w ⟨ex,by omega⟩
+      obtain ⟨d,hd⟩ := place f 2 (by decide) (by have := (rank f y).2; omega)
+      have yd : ¬y ≤ d := fun le => (not_le_of_gt ylate) ((f.val.monotone le).trans_eq hd)
+      change f.val a < f.val y
+      rcases rest d yd with h|h|h
+      · rw [h] at hd; omega
+      · rw [h] at hd; omega
+      · rw [h] at hd
+        have := f.val.monotone ac
+        omega
+  have sub : W x y ⊆ Lead x y := by
+    intro f h
+    change f.val x < f.val y
+    rw [h.1,h.2]; decide
+  have rev : W y x ⊆ Lead y x := by
+    intro f h
+    change f.val y < f.val x
+    rw [h.1,h.2]; decide
+  have first := (flipSize xy yx).trans (Set.ncard_mono rev)
+  have ex := Set.ncard_sdiff_add_ncard_of_subset sub
+  rw [← eq] at ex
+  have lim := cap base hy sy
+  have gg (k : ℕ) : (gap x y k).ncard ≤ (W x y).ncard :=
+    Set.ncard_mono (fun _ h => h.1)
+  have g := gg 3
+  have h := gg 4
+  have ne : a ≠ y := fun e => ya e.ge
+  have u := pairSum a y ne
+  have v := pairSum x y (fun e => xy e.le)
+  exact fraction ne (by omega) (by omega) F full
+end MixedMarks.Weighted
+
+
+namespace MixedMarks.Weighted
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P]
+
+def Test (x y : P) : Prop :=
+  (∃ b, y < b ∧ ¬x ≤ b ∧ ready x y b ∧
+    (L b ≤ 8 ∨ (L b ≤ 9 ∧ ∃ c, b ≠ c ∧ y < c ∧ ready x y c ∧ L c ≤ 11))) ∨ Score x y
+
+theorem strong (x y : P)
+    (hx : ∀ z, ¬ z < x) (hy : ∀ z, ¬ z < y) (ne : x ≠ y) (base : ∀ z, x ≤ z ∨ y ≤ z)
+    (yl : L y ≤ 4) (test : Test x y)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (winF : 2 * F.ncard < 3 * {f ∈ F | f x < f y}.ncard) :
+    ∃ a c, Balanced F a c := by
+  classical
+  have win := toLead x y ne F full winF
+  have xy : ¬x ≤ y := fun h => hy x (lt_of_le_of_ne h ne)
+  have yx : ¬y ≤ x := fun h => hx y (lt_of_le_of_ne h ne.symm)
+  have sy : Nat.card P ≤ (Set.Ioi y).ncard + 4 := by unfold L at yl; omega
+  have lim := cap base hy sy
+  have low : (W x y).ncard ≤ (Lead y x).ncard := by
+    refine (flipSize xy yx).trans (Set.ncard_mono ?_)
+    intro f h
+    change f.val y < f.val x
+    rw [h.1,h.2]; decide
+  have g3 : (gap x y 3).ncard ≤ (W x y).ncard := Set.ncard_mono (fun _ h => h.1)
+  have later : ∃ b, y < b := by
+    rcases test with ⟨b,yb,_⟩|⟨S,w,q,pos,big,h⟩
+    · exact ⟨b,yb⟩
+    obtain ⟨b,hb,_⟩ := Finset.exists_ne_zero_of_sum_ne_zero (ne_of_gt (pos.trans_le big))
+    exact ⟨b,(h b hb).1⟩
+  obtain ⟨a,c,xa,xc,acn,ya,yc,rest⟩ := outside yx yl later (by omega)
+  by_cases ac : a ≤ c
+  · exact ⟨a,y,chainPair base xy yx hy sy win xa ya ac rest F full⟩
+  by_cases ca : c ≤ a
+  · exact ⟨c,y,chainPair base xy yx hy sy win xc yc ca
+      (fun z h => (rest z h).imp_right Or.symm) F full⟩
+  refine ⟨a,c,?_⟩
+  have ay : ¬a ≤ y := fun h => hy a (lt_of_le_of_ne h (fun e => ya e.ge))
+  have cy : ¬c ≤ y := fun h => hy c (lt_of_le_of_ne h (fun e => yc e.ge))
+  have eq : (two x y a c).ncard = (two x y c a).ncard :=
+    Nat.le_antisymm (orderSwap ac ca) (orderSwap ca ac)
+  have left := leading xy yx ya ay yc cy
+  have right := leading xy yx yc cy ya ay
+  have gap4 : (gap x y 4).ncard ≤ (two x y a c).ncard + (two x y c a).ncard := by
+    obtain ⟨b,yb⟩ := later
+    exact gapPair yb rest
+  have q := pairSum a c acn
+  have r := pairSum x y ne
+  rcases test with ⟨b,yb,xb,hb,k⟩|sc
+  · have bx : ¬b ≤ x := fun h => yx (le_trans yb.le h)
+    have reverse := extra xy yx xb bx
+    rcases k with bl|⟨bl,d,bd,yd,hd,dl⟩
+    · have ht : Nat.card P ≤ (Set.Ioi b).ncard + 8 := by unfold L at bl; omega
+      have w := boundW hb yb ht
+      have u := freeSlots (x:=x) yb
+      have t := frontBound hb yb ya yc ht
+      have s := frontBound hb yb yc ya ht
+      exact fraction acn (by omega) (by omega) F full
+    · have t := twoSlots (x:=x) yb yd bd
+      unfold L at bl dl
+      have p := packTwo hb hd bd (by intro f _; have := finish f b; omega)
+        (by intro f _; have := finish f d; omega)
+      have g : (gap x y 4).ncard ≤ (lateTwo x y b d).ncard :=
+        Set.ncard_mono (fun _ h => ⟨h.1,h.2 b yb,h.2 d yd⟩)
+      omega
+  · have cost := budget xy yx sc
+    have inc (i j : P) : (two x y i j).ncard ≤ (ahead x y i j).ncard := by
+      apply Set.ncard_mono
+      exact fun _ h => ⟨h.1,by rw [h.2]; decide⟩
+    have p := inc a c
+    have s := inc c a
+    exact fraction acn (by omega) (by omega) F full
+end MixedMarks.Weighted
+
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1.H4 := by
-  intro P i j x y b
+  intro P i j x y two hx hy ne
   dsimp only
-  intro h F full
-  obtain ⟨hx,hy,ne,base,sx,sy,yb,xb,hb,window⟩ := h
-  refine MixedMarks.twoMinima x y b hx hy ne base (by omega) (by omega) yb xb hb ?_ F full
-  rcases window with h|⟨h,c,bc,yc,hc,cl⟩
-  · exact Or.inl (by omega)
-  · exact Or.inr ⟨by omega,c,bc,yc,hc,by omega⟩
+  intro sy test F full win
+  have base : ∀ a : P, x ≤ a ∨ y ≤ a := by
+    let M := {m : P | ∀ z, ¬z < m}
+    have sub : ({x,y} : Set P) ⊆ M := by
+      intro v hv
+      rcases (show v=x ∨ v=y from hv) with rfl|rfl <;> assumption
+    have eq : ({x,y} : Set P) = M :=
+      Set.eq_of_subset_of_ncard_le sub (by rw [Set.ncard_pair ne];exact two.le)
+    intro a
+    obtain ⟨m,ma,hm⟩ := (Set.Iic a).toFinite.exists_minimal ⟨a,le_rfl⟩
+    change m ≤ a at ma
+    have mm : m ∈ M := fun z h => h.not_ge (hm (h.le.trans ma) h.le)
+    rw [← eq] at mm
+    rcases (show m=x ∨ m=y from mm) with h|h
+    · exact .inl (h ▸ ma)
+    exact .inr (h ▸ ma)
+  refine MixedMarks.Weighted.strong x y hx hy ne base sy ?_ F full win
+  rcases test with ⟨b,⟨yb,hb⟩,xb,k⟩|⟨S,v,q,l,r,g⟩
+  · left
+    refine ⟨b,yb,xb,hb,?_⟩
+    rcases k with h|⟨h,c,bc,⟨yc,hc⟩,cl⟩
+    · exact .inl h
+    exact .inr ⟨h,c,bc,yc,hc,cl⟩
+  right
+  refine ⟨S,v,q,l,r,?_⟩
+  intro d hd
+  obtain ⟨⟨yd,rd⟩,weight⟩ := g d hd
+  exact ⟨yd,rd,weight⟩
