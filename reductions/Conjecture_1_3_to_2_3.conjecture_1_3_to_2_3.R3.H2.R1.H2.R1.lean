@@ -29,7 +29,14 @@ integer weights. If j+1 selected labels occur before a minimum, the
 union of their principal ideals fits before it. Summing the resulting
 tail bounds forces the average required size below a third of the
 latest rank. H2 imposes this and the original size inequalities on
-the same order as the matchings and on its reversal in the dual. -/
+the same order as the matchings and on its reversal in the dual.
+H1 now also proves a two-minimum inequality. If a precedes b and b
+precedes y in the preference order and both b and y are minimal,
+the latest rank of y must exceed (9 times the size of the principal
+ideal of a plus 3) divided by 2. H2 requires this in each orientation.
+The conditional insertion idea and the unit case of the mean threshold
+are from Heilman and GPT Astra 6.3, hexagon:2612.02085v2, Lemma B.4.1.
+The proof below invokes no result from that manuscript. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -41,6 +48,7 @@ def H1 : Prop :=
     let Test (Q : Type) [PartialOrder Q] (R : Q → Q → Prop) :=
       (∀ y, (∀ z, ¬z < y) →
         let L := Nat.card Q - (Set.Ioi y).ncard
+        (∀ a b, (∀ z, ¬z < b) → R a b → R b y → 9*(Set.Iic a).ncard+3 < 2*L) ∧
         ∀ (S : Finset ℕ) (a : ℕ → Q) (d : ℕ → ℕ), S.Nonempty →
         (∀ i ∈ S, R (a i) y) →
         (∀ j ∈ Finset.range S.card, d j ≤ L ∧ ∀ T : Finset ℕ, T ⊆ S → j < T.card →
@@ -62,41 +70,42 @@ def H2 : Prop :=
   ∀ (P:Type) [Finite P] [PartialOrder P]
   (_nt:¬ Std.Total (α := P) (·≤·))
   (_prime:∀ M:Set P,
-    (∀ z, z ∉ M → ∀ a∈M, ∀ b∈M, (z < a↔z < b)∧(a < z↔b < z)) →
-    M ≠ Set.univ → ∀ a∈M, ∀ b∈M, a≤b∨b≤a)
+    (∀ z, z ∉ M→∀ a∈M, ∀ b∈M, (z < a↔z < b)∧(a < z↔b < z))→
+    M≠Set.univ→∀ a∈M, ∀ b∈M, a≤b∨b≤a)
   (_fat:∃ x:P, 7≤Set.ncard {y:P | ¬ x≤y∧¬ y≤x})
-  (_ns:¬ ∃ (φ:P ≃o P) (x y:P), x ≠ y∧φ x = y∧φ y = x)
+  (_ns:¬ ∃ (φ:P ≃o P) (x y:P), x≠y∧φ x=y∧φ y=x)
   (_sm:∃ z:P, (∃ y:P, y < z)∧
     2 * Set.ncard {m:P | (∀ y:P, ¬ y < m)∧m < z}≤Set.ncard {m:P | ∀ y:P, ¬ y < m})
   (_sx:∃ z:P, (∃ y:P, z < y)∧
     2 * Set.ncard {m:P | (∀ y:P, ¬ m < y)∧z < m}≤Set.ncard {m:P | ∀ y:P, ¬ m < y})
   (_m:3≤Set.ncard {m:P | ∀ y:P, ¬ y < m})
   (_match :
-    let Test (Q:Type) [PartialOrder Q] (R:Q → Q → Prop) :=
-      (∀ y, (∀ z, ¬z < y) →
+    let Test (Q:Type) [PartialOrder Q] (R:Q→Q→Prop) :=
+      (∀ y, (∀ z, ¬z < y)→
         let L := Nat.card Q - (Set.Ioi y).ncard
-        ∀ (S:Finset ℕ) (a:ℕ → Q) (d:ℕ → ℕ), S.Nonempty →
-        (∀ i ∈ S, R (a i) y) →
-        (∀ j ∈ Finset.range S.card, d j ≤ L∧ ∀ T:Finset ℕ, T ⊆ S → j < T.card →
-          d j ≤ {z | ∃ i ∈ T, z ≤ a i}.ncard) →
-        3*(∑ j ∈ Finset.range S.card, d j) < S.card*L)∧
-      ∀ x y, R x y → ¬x≤y → ¬y≤x →
-        ((∀ r, (∀ z, (y≤z∧ ∀ a, a≤z → a≤x∨y≤a)∨¬x≤z → r≤(Set.Ioi z).ncard) →
-          2*{z | y≤z∧ ∀ a, a≤z → a≤x∨y≤a}.ncard+r < (Set.Ici x).ncard)∧
-        ∀ (r:ℕ) (E:Finset Q), E.card≤ r + 1 →
+        (∀ a b, (∀ z, ¬z < b)→R a b→R b y→9*(Set.Iic a).ncard+3 < 2*L) ∧
+        ∀ (S:Finset ℕ) (a:ℕ→Q) (d:ℕ→ℕ), S.Nonempty→
+        (∀ i∈S, R (a i) y)→
+        (∀ j∈Finset.range S.card, d j≤L∧ ∀ T:Finset ℕ, T ⊆ S→j < T.card→
+          d j≤{z | ∃ i∈T, z≤a i}.ncard)→
+        3*(∑ j∈Finset.range S.card, d j) < S.card*L)∧
+      ∀ x y, R x y→¬x≤y→¬y≤x→
+        ((∀ r, (∀ z, (y≤z∧ ∀ a, a≤z→a≤x∨y≤a)∨¬x≤z→ r≤(Set.Ioi z).ncard)→
+          2*{z | y≤z∧ ∀ a, a≤z→a≤x∨y≤a}.ncard+r < (Set.Ici x).ncard)∧
+        ∀ (r:ℕ) (E:Finset Q), E.card≤ r + 1→
           let M := {q:Q × Bool | y≤q.1∧r≤(Set.Ioi q.1).ncard∧
-            ((∀ a, a≤q.1 → a≤x∨y≤a)∨
-              (q.2 = false∧ ∃ b, R b x∧ ∀ a, a≤q.1 → a≤x∨y≤a∨a≤b))}
-          ∃ f:M → Q, Function.Injective f∧ ∀ q, f q ∉ E∧
+            ((∀ a, a≤q.1→a≤x∨y≤a)∨
+              (q.2=false∧ ∃ b, R b x∧ ∀ a, a≤q.1→a≤x∨y≤a∨a≤b))}
+          ∃ f:M→Q, Function.Injective f∧ ∀ q, f q ∉ E∧
             ((x≤f q∧¬q.val.1 < f q)∨(Set.Ioi (f q)).ncard < r))
-    ∃ R:P → P → Prop, (∀ a, ¬ R a a)∧
-        (∀ a b c, R a b → R b c → R a c)∧(∀ a b, a ≠ b → R a b∨R b a)∧
-        (∀ a b, a < b → R a b)∧
-        (∀ c d, R c d → ∀ e:Equiv.Perm P,
-          (∀ u v, u≤v → e u≤e v∨e u≤ c∧d≤e v) → ∀ x, e x=x)∧Test P R∧
+    ∃ R:P→P→Prop, (∀ a, ¬ R a a)∧
+        (∀ a b c, R a b→R b c→R a c)∧(∀ a b, a≠b→R a b∨R b a)∧
+        (∀ a b, a < b→R a b)∧
+        (∀ c d, R c d→∀ e:Equiv.Perm P,
+          (∀ u v, u≤v→e u≤e v∨e u≤ c∧d≤e v)→∀ x, e x=x)∧Test P R∧
         Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a)))
   (F:Set (P →o ℕ))
-  (_F_def:∀ σ, σ∈F↔Set.range σ = Set.Icc 1 (Nat.card P)),
+  (_F_def:∀ σ, σ∈F↔Set.range σ=Set.Icc 1 (Nat.card P)),
   ∃ x y:P, ({σ∈F | σ x < σ y}.ncard / F.ncard:ℚ)
    ∈Set.Icc (1/3) (2/3)
 
@@ -214,14 +223,22 @@ theorem main : H1 → H2 → H3 → H4 → OMA.R_Conjecture_1_3_to_2_3_conjectur
     have h : 2*F.ncard < 3*C x y := (real x y).mp w
     exact force x y hxy hyx (by omega)
   refine ⟨R,ir,tr,all,ext,rig,⟨?_,?_⟩,⟨?_,?_⟩⟩
-  · intro y hy _L S a d so win cost
-    exact joint y hy S a d so (fun i hi => (real _ _).mp (win i hi)) cost
+  · intro y hy _L
+    refine ⟨?_,?_⟩
+    · intro a b hb ab by'
+      exact (joint y hy).1 a b hb ((real _ _).mp ab) ((real _ _).mp by')
+    intro S a d so win cost
+    exact (joint y hy).2 S a d so (fun i hi => (real _ _).mp (win i hi)) cost
   · intro x y win xy yx
     refine ⟨?_,hHall P R up x y win xy yx⟩
     intro r hr
     exact (direction x y win xy yx r 0 hr (fun _ _ => Nat.zero_le _)).1
-  · intro y hy _L S a d so win cost
-    exact dual y hy S a d so (fun i hi => (real _ _).mp (win i hi)) cost
+  · intro y hy _L
+    refine ⟨?_,?_⟩
+    · intro a b hb ab by'
+      exact (dual y hy).1 a b hb ((real _ _).mp ab) ((real _ _).mp by')
+    intro S a d so win cost
+    exact (dual y hy).2 S a d so (fun i hi => (real _ _).mp (win i hi)) cost
   · intro x y win xy yx
     refine ⟨?_,hHall Pᵒᵈ _ dn x y win xy yx⟩
     intro r hr
