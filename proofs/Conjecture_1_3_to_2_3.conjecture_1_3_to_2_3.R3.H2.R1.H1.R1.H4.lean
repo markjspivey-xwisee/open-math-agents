@@ -1707,6 +1707,356 @@ theorem profileBound (base : ∀ a, x ≤ a ∨ y ≤ a)
   Arrival.viaProfile base hy (fun h => hx y (lt_of_le_of_ne h ne.symm)) cert
 end MixedMarks.Weighted
 
+/- If w has no successor ready after the two minima, the remaining
+branches can be handled using their own successors. Count three
+positions for each front and a fourth for each adjacent pair.
+When one branch strongly beats its sibling, the prefix bound forces
+a balanced comparison between that branch and w. -/
+namespace MixedMarks.Weighted.Fork
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P] {x y a c : P}
+
+/-- The four labels are x below the incomparable a, c and the other
+minimum y. Each additional label needs y and at least one of a, c. -/
+structure Shape (x y a c : P) : Prop where
+  xy : ¬ x ≤ y
+  yx : ¬ y ≤ x
+  xa : x < a
+  xc : x < c
+  ya : ¬ y ≤ a
+  yc : ¬ y ≤ c
+  ac : ¬ a ≤ c
+  ca : ¬ c ≤ a
+  rest : ∀ z, z = x ∨ z = y ∨ z = a ∨ z = c ∨ (y < z ∧ (a ≤ z ∨ c ≤ z))
+
+omit [Finite P] in
+theorem Shape.rev (h : Shape x y a c) : Shape x y c a := by
+  refine ⟨h.xy,h.yx,h.xc,h.xa,h.yc,h.ya,h.ca,h.ac,fun z => ?_⟩
+  rcases h.rest z with u|u|u|u|⟨v,hz⟩
+  · exact .inl u
+  · exact .inr (.inl u)
+  · exact .inr (.inr (.inr (.inl u)))
+  · exact .inr (.inr (.inl u))
+  · exact .inr (.inr (.inr (.inr ⟨v,hz.symm⟩)))
+
+omit [Finite P] in
+theorem Shape.ay (h : Shape x y a c) : ¬a ≤ y := fun ay => h.xy (h.xa.le.trans ay)
+
+omit [Finite P] in
+theorem Shape.base (h : Shape x y a c) (z : P) : x ≤ z ∨ y ≤ z := by
+  rcases h.rest z with rfl|rfl|rfl|rfl|⟨v,_⟩
+  · exact Or.inl le_rfl
+  · exact Or.inr le_rfl
+  · exact Or.inl h.xa.le
+  · exact Or.inl h.xc.le
+  · exact Or.inr v.le
+
+omit [Finite P] in
+theorem Shape.hy (h : Shape x y a c) (z : P) : ¬z < y := by
+  intro v
+  exact (h.base z).elim (fun t => h.xy (t.trans v.le)) v.not_ge
+
+omit [Finite P] in
+theorem Shape.restY (h : Shape x y a c) (z : P) (hz : ¬ y ≤ z) :
+    z = x ∨ z = a ∨ z = c := by
+  rcases h.rest z with e|e|e|e|⟨v,_⟩
+  · exact .inl e
+  · exact (hz e.ge).elim
+  · exact .inr (.inl e)
+  · exact .inr (.inr e)
+  · exact (hz v.le).elim
+
+theorem Shape.capY (h : Shape x y a c) : Nat.card P ≤ (Set.Ioi y).ncard + 4 := by
+  have sub : (Set.Ioi y)ᶜ ⊆ ({x,y,a,c} : Set P) := by
+    intro z hz
+    rcases h.rest z with v|v|v|v|⟨u,_⟩
+    · exact .inl v
+    · exact .inr (.inl v)
+    · exact .inr (.inr (.inl v))
+    · exact .inr (.inr (.inr v))
+    · exact (hz u).elim
+  have z := Set.ncard_add_ncard_compl (Set.Ioi y)
+  have t := Set.ncard_mono sub
+  have h1 := Set.ncard_insert_le x ({y,a,c} : Set P)
+  have h2 := Set.ncard_insert_le y ({a,c} : Set P)
+  have h3 := Set.ncard_insert_le a ({c} : Set P)
+  rw [Set.ncard_singleton] at h3
+  omega
+
+theorem reverse (h : Shape x y a c) : (Lead y x).ncard ≤ (W x y).ncard := by
+  refine le_trans (b:=(W y x).ncard) (Set.ncard_mono ?_) (flipSize h.yx h.xy)
+  intro f hf
+  have fy := starts (x:=y) (y:=x) (fun z => (h.base z).symm) hf
+  have t : f.val y < f.val x := hf
+  obtain ⟨z,hz⟩ := place f 2 (by decide) (by have := rank f x; omega)
+  have le : x ≤ z := by
+    rcases h.rest z with u|u|u|u|⟨_,v⟩
+    · exact u.ge
+    · rw [u,fy] at hz; omega
+    · rw [u]; exact h.xa.le
+    · rw [u]; exact h.xc.le
+    · exact v.elim h.xa.le.trans h.xc.le.trans
+  have := f.val.monotone le
+  exact ⟨fy,by omega⟩
+
+theorem big (h : Shape x y a c) {f : Word P} (hf : f ∈ W x y) :
+    2 < f.val a := by
+  have ux := strictly f h.xa
+  have ne : f.val a ≠ f.val y := (inj f).ne (fun e => h.ya e.ge)
+  rw [hf.1] at ux
+  rw [hf.2] at ne
+  omega
+
+theorem partition (h : Shape x y a c) :
+    (W x y).ncard ≤ (ahead x y a c).ncard + (ahead x y c a).ncard := by
+  have sub : W x y ⊆ ahead x y a c ∪ ahead x y c a := by
+    intro f hf
+    have l := big h hf
+    have r := big h.rev hf
+    have ne := (inj f).ne (show a ≠ c from fun e => h.ac e.le)
+    obtain ⟨z,hz⟩ := place f 3 (by decide) (by have := rank f a; omega)
+    have u : f.val a ≤ 3 ∨ f.val c ≤ 3 := by
+      rcases h.rest z with e|e|e|e|⟨_,v⟩
+      · rw [e,hf.1] at hz; omega
+      · rw [e,hf.2] at hz; omega
+      · rw [e] at hz; omega
+      · rw [e] at hz; omega
+      · rw [← hz]
+        exact v.imp (fun w => f.val.monotone w) (fun w => f.val.monotone w)
+    rcases u with p|p
+    · exact .inl ⟨⟨hf,by omega⟩,by omega⟩
+    · exact .inr ⟨⟨hf,by omega⟩,by omega⟩
+  have p := Set.ncard_mono sub
+  have q := Set.ncard_union_add_ncard_inter (ahead x y a c) (ahead x y c a)
+  omega
+
+theorem total (h : Shape x y a c) (later : ∃ z, y < z) :
+    Nat.card (Word P) ≤ 3*((ahead x y a c).ncard + (ahead x y c a).ncard) +
+      2*(two x y a c).ncard := by
+  obtain ⟨z,hz⟩ := later
+  have f := cap h.base h.hy h.capY
+  have g := gapPair hz h.restY
+  have e := orderSwap h.ca h.ac (x:=x) (y:=y)
+  have u := pairSum x y (fun t => h.xy t.le)
+  have v := reverse h
+  have t := partition h
+  have j : (gap x y 3).ncard ≤ (W x y).ncard := Set.ncard_mono (fun _ p => p.1)
+  omega
+
+
+end MixedMarks.Weighted.Fork
+
+namespace MixedMarks.Weighted.Fork
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P] {x y a c : P}
+
+theorem delay (h : Shape x y a c) :
+    (ahead x y a c).ncard + 2*(two x y a c).ncard ≤ (Lead a y).ncard := by
+  let A := {f ∈ Lead a y | f.val y = 3}
+  let B := {f ∈ Lead a y | f.val y = 4}
+  let D := two x y a c ∪ two x y c a
+  have ma : Set.MapsTo (step 2) (ahead x y a c) A := by
+    intro f hf
+    have e := exchange (i:=2) hf.1.1.2 hf.1.2 h.ya h.ay
+    exact ⟨show (move 2 f).val a < (move 2 f).val y by rw [e.1,e.2];decide,e.1⟩
+  have mb : Set.MapsTo ((step 2).trans (step 3)) D B := by
+    rintro f (hf|hf)
+    · have e := exchange (i:=2) hf.1.1.2 hf.1.2 h.ya h.ay
+      have ec : (step 2 f).val c = 4 := (step_after 2 f c (by rw [hf.2];decide)).trans hf.2
+      have ey : (step 2 f).val y = 3 := e.1
+      have u := exchange (i:=3) ey ec h.yc h.rev.ay
+      have ea : (step 2 f).val a = 2 := e.2
+      have v := (step_lt 3 (step 2 f) a (by omega)).trans ea
+      have z : (step 3 (step 2 f)).val y = 4 := u.1
+      exact ⟨show (step 3 (step 2 f)).val a < (step 3 (step 2 f)).val y by omega,z⟩
+    · have e := exchange (i:=2) hf.1.1.2 hf.1.2 h.yc h.rev.ay
+      have ea : (step 2 f).val a = 4 := (step_after 2 f a (by rw [hf.2];decide)).trans hf.2
+      have ey : (step 2 f).val y = 3 := e.1
+      have u := exchange (i:=3) ey ea h.ya h.ay
+      exact ⟨show (move 3 (step 2 f)).val a < (move 3 (step 2 f)).val y by
+        rw [u.1,u.2]; decide,u.1⟩
+  have left := Set.ncard_le_ncard_of_injOn _ ma (step 2).injective.injOn
+  have right := Set.ncard_le_ncard_of_injOn _ mb ((step 2).trans (step 3)).injective.injOn
+  have ds : Disjoint (two x y a c) (two x y c a) :=
+    Set.disjoint_left.mpr (fun _ hf hg => absurd (hf.1.2.symm.trans hg.2) (by decide))
+  have du : Disjoint A B := Set.disjoint_left.mpr
+    (fun _ hf hg => absurd (hf.2.symm.trans hg.2) (by decide))
+  have t : A.ncard + B.ncard ≤ (Lead a y).ncard := by
+    rw [← Set.ncard_union_eq du]
+    exact Set.ncard_mono (by rintro f (hf|hf) <;> exact hf.1)
+  unfold D at right
+  rw [Set.ncard_union_eq ds] at right
+  have symm := orderSwap (x:=x) (y:=y) h.ac h.ca
+  omega
+
+theorem upper (h : Shape x y a c) :
+    (Lead a y).ncard ≤ 2*(Lead y a).ncard := by
+  have l := cap h.base h.hy h.capY
+  have t : W x y ⊆ Lead x y := by
+    intro f hf
+    exact show f.val x < f.val y by rw [hf.1,hf.2]; decide
+  have u : Lead a y ⊆ (Lead x y \ W x y) := by
+    intro f hf
+    have e := strictly f h.xa
+    have v : f.val a < f.val y := hf
+    exact ⟨show f.val x < f.val y by omega,fun w => by
+      have g := big h w
+      rw [w.2] at v
+      omega⟩
+  have r : W x y ⊆ Lead y a := by
+    intro f w
+    exact show f.val y < f.val a by rw [w.2]; exact big h w
+  have q := Set.ncard_mono r
+  have j := Set.ncard_mono u
+  have k := Set.ncard_sdiff_add_ncard_of_subset t
+  have p : (gap x y 3).ncard ≤ (W x y).ncard := Set.ncard_mono fun _ f => f.1
+  have g : (gap x y 4).ncard ≤ (W x y).ncard := Set.ncard_mono fun _ f => f.1
+  omega
+
+/-- A bound on a single prefix excludes a strong preference or certifies
+the next comparison. -/
+theorem test (h : Shape x y a c) (later : ∃ z, y < z)
+    (small : (ahead x y a c).ncard ≤ 3*(two x y a c).ncard)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (win : 2*(Lead c a).ncard < (Lead a c).ncard) : Balanced F a y := by
+  have n := total h later
+  have m := delay h
+  have u := upper h
+  have v := leading (x:=x) (y:=y) h.xy h.yx h.yc h.rev.ay h.ya h.ay
+  have eq := orderSwap (x:=x) (y:=y) h.ac h.ca
+  have p := pairSum a c (fun e => h.ac e.le)
+  have q := pairSum a y (fun e => h.ay e.le)
+  exact fraction (fun e => h.ay e.le) u (by omega) F full
+
+
+/-- A rank cutoff after the three-letter prefix x, y, a. -/
+def Ready (x y a c : P) : Prop :=
+  ∃ (k : ℕ) (S : Set P), 3 < k ∧ k-3 ≤ 3*S.ncard ∧
+    ∀ z ∈ S, c ≤ z ∧ L z ≤ k ∧ ∀ b, b ≤ z → b=x ∨ b=y ∨ b=a ∨ c ≤ b
+
+theorem enough (h : Shape x y a c) (r : Ready x y a c) :
+    (ahead x y a c).ncard ≤ 3*(two x y a c).ncard := by
+  obtain ⟨k,S,hk,hs,v⟩ := r
+  have t : S.ncard * (ahead x y a c).ncard ≤ (k-3)*(two x y a c).ncard := by
+    apply sweepCount
+    · intro f hf z hz
+      have w := v z hz
+      exact ⟨hf.2.trans_le (f.val.monotone w.1),(rankLe f z).trans w.2.1⟩
+    · intro f hf z hz g keep _ hg
+      obtain ⟨b,bz,gb⟩ := hg
+      have gx : g.val x = 1 := (keep x (by rw [hf.1.1.1];decide)).trans hf.1.1.1
+      have gy : g.val y = 2 := (keep y (by rw [hf.1.1.2];decide)).trans hf.1.1.2
+      have ga : g.val a = 3 := (keep a hf.1.2.le).trans hf.1.2
+      have w : g ∈ W x y := ⟨gx,gy⟩
+      refine ⟨⟨w,ga⟩,?_⟩
+      rcases (v z hz).2.2 b bz with eq|eq|eq|cb
+      · rw [eq,gx] at gb; omega
+      · rw [eq,gy] at gb; omega
+      · rw [eq,ga] at gb; omega
+      · have u := g.val.monotone cb
+        have n := (inj g).ne (show c ≠ a from fun e => h.ca e.le)
+        have j := big h.rev w
+        omega
+  have z := Nat.mul_le_mul_right (two x y a c).ncard hs
+  apply Nat.le_of_mul_le_mul_left _ (show 0 < S.ncard by omega)
+  rw [← mul_assoc,mul_comm S.ncard 3]
+  exact t.trans z
+
+omit [Finite P] in
+theorem byRank (h : Shape x y a c) (hc : L c ≤ 6) :
+    Ready x y a c := by
+  refine ⟨6,{c},by decide,by rw [Set.ncard_singleton],?_⟩
+  intro z hz
+  have eq : z = c := hz
+  subst z
+  refine ⟨le_rfl,hc,fun b bc => ?_⟩
+  rcases h.rest b with u|u|u|u|⟨yb,_⟩
+  · exact .inl u
+  · exact .inr (.inl u)
+  · exact .inr (.inr (.inl u))
+  · exact .inr (.inr (.inr u.ge))
+  · exact (h.yc (yb.le.trans bc)).elim
+
+theorem branches (h : Shape x y a c) (later : ∃ z, y < z)
+    (rc : Ready x y a c) (ra : Ready x y c a)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    Balanced F a c ∨ Balanced F a y ∨ Balanced F c y := by
+  by_cases u : (Lead a c).ncard ≤ 2*(Lead c a).ncard
+  · by_cases v : (Lead c a).ncard ≤ 2*(Lead a c).ncard
+    · exact .inl (fraction (fun e => h.ac e.le) u v F full)
+    · exact .inr (.inr (test h.rev later (enough h.rev ra) F full (by omega)))
+  · exact .inr (.inl (test h later (enough h rc) F full (by omega)))
+
+theorem ranks (h : Shape x y a c) (later : ∃ z, y < z)
+    (ra : L a ≤ 6) (rc : L c ≤ 6)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    Balanced F a c ∨ Balanced F a y ∨ Balanced F c y :=
+  branches h later (byRank h rc) (byRank h.rev ra) F full
+end MixedMarks.Weighted.Fork
+
+namespace MixedMarks.Weighted.Fork
+open Eighth
+variable {P : Type} [PartialOrder P] [Finite P] {x y : P}
+
+/-- A further case of the two-minimum reduction. No successor of y is
+ready immediately after x,y. If the other side has only early labels,
+then either the minima are not strongly oriented as proposed or the
+order has a balanced pair. -/
+theorem window (hx : ∀ z, ¬z < x) (hy : ∀ z, ¬z < y) (ne : x ≠ y)
+    (base : ∀ z, x ≤ z ∨ y ≤ z) (sy : L y ≤ 4) (later : ∃ z, y < z)
+    (none : ∀ b, ¬(y < b ∧ ∀ z, z < b → z=x ∨ z=y))
+    (early : ∀ z, ¬y ≤ z → L z ≤ 6)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
+    (winF : 2*F.ncard < 3*{f ∈ F | f x < f y}.ncard) :
+    ∃ z t, Balanced F z t := by
+  classical
+  have win := toLead x y ne F full winF
+  have xy : ¬x ≤ y := fun h => hy x (lt_of_le_of_ne h ne)
+  have yx : ¬y ≤ x := fun h => hx y (lt_of_le_of_ne h ne.symm)
+  have bound : Nat.card P ≤ (Set.Ioi y).ncard + 4 := by unfold L at sy; omega
+  have r := cap base hy bound
+  have g : (gap x y 3).ncard ≤ (W x y).ncard := Set.ncard_mono (fun _ h => h.1)
+  have v : (W x y).ncard ≤ (Lead y x).ncard := by
+    refine (flipSize xy yx).trans (Set.ncard_mono ?_)
+    intro f h
+    exact show f.val y < f.val x by rw [h.1,h.2];decide
+  obtain ⟨a,c,xa,xc,_,ya,yc,rest⟩ := outside yx sy later (by omega)
+  by_cases ac : a ≤ c
+  · exact ⟨a,y,chainPair base xy yx hy bound win xa ya ac rest F full⟩
+  by_cases ca : c ≤ a
+  · exact ⟨c,y,chainPair base xy yx hy bound win xc yc ca
+      (fun z h => (rest z h).imp_right Or.symm) F full⟩
+  have h : Shape x y a c := by
+    refine ⟨xy,yx,lt_of_le_of_ne ((base a).resolve_right ya) xa,
+      lt_of_le_of_ne ((base c).resolve_right yc) xc,ya,yc,ac,ca,?_⟩
+    intro z
+    by_cases yz : y ≤ z
+    · rcases yz.eq_or_lt with e|lt
+      · exact .inr (.inl e.symm)
+      refine .inr (.inr (.inr (.inr ⟨lt,?_⟩)))
+      obtain ⟨b,hb,m⟩ := (Set.Ioc y z).toFinite.exists_minimal ⟨z,lt,le_rfl⟩
+      by_contra no
+      apply none b
+      refine ⟨hb.1,fun t tb => ?_⟩
+      by_cases yt : y ≤ t
+      · rcases yt.eq_or_lt with e|u
+        · exact .inr e.symm
+        exact (tb.not_ge (m ⟨u,tb.le.trans hb.2⟩ tb.le)).elim
+      rcases rest t yt with u|u|u
+      · exact .inl u
+      · exact (no (.inl (u.ge.trans (tb.le.trans hb.2)))).elim
+      · exact (no (.inr (u.ge.trans (tb.le.trans hb.2)))).elim
+    · rcases rest z yz with u|u|u
+      · exact .inl u
+      · exact .inr (.inr (.inl u))
+      · exact .inr (.inr (.inr (.inl u)))
+  rcases ranks h later (early a ya) (early c yc) F full with p|p|p
+  · exact ⟨a,c,p⟩
+  · exact ⟨a,y,p⟩
+  · exact ⟨c,y,p⟩
+
+end MixedMarks.Weighted.Fork
+
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1.H4 := by
   intro P i j x y two hx hy ne
   dsimp only
@@ -1730,6 +2080,8 @@ theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R
   case inr =>
     exact False.elim ((MixedMarks.Weighted.toLead x y ne F full win).not_ge
       (MixedMarks.Weighted.profileBound base hx hy ne cert))
+  rcases test with ⟨later,none,early⟩ | test
+  · exact MixedMarks.Weighted.Fork.window hx hy ne base sy later none early F full win
   refine MixedMarks.Weighted.strong x y hx hy ne base sy ?_ F full win
   rcases test with ⟨b,⟨yb,hb⟩,xb,k⟩|⟨S,v,q,l,r,g⟩
   · left
