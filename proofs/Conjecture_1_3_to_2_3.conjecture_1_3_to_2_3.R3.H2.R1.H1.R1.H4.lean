@@ -8,7 +8,9 @@ labels are available at rank 3, the excess is paid for by advancing them
 to ranks specified by an injective map of the two original positions.
 The rank advances use the adjacent involutions of Ayyer, Klee and
 Schilling (arXiv:1205.7074), adapted from our marked-extension work
-in PR 303236. The two-minimum arguments build on MinimumFrontier. -/
+in PR 303236. The two-minimum arguments build on MinimumFrontier.
+The final section uses a separate rank cutoff at every prefix length.
+It has no fixed bound on either minimum and includes the endpoints. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -121,6 +123,38 @@ theorem before (i d : ℕ) (f : Word P) (z : P) (hz : f.val z < i) :
     have he := ih (i+1) (by omega)
     change (step i (sweep (i+1) d f)).val z = _
     rw [step_lt _ _ _ (by omega), he]
+
+theorem down (i : ℕ) (hi : 1 ≤ i) (f : Word P) (z : P) (hz : f.val z = i+1) :
+    ∃ a ≤ z, (step i f).val a = i := by
+  obtain ⟨b,hb⟩ := place f i hi (by have := (rank f z).2; omega)
+  by_cases h : b ≤ z
+  · have hn : ¬ Free i f := by
+      rintro ⟨u,v,hu,hv,huv,_⟩
+      apply huv
+      rwa [inj f (hu.trans hb.symm), inj f (hv.trans hz.symm)]
+    exact ⟨b,h,show (move i f).val b = i by rw [fixed hn,hb]⟩
+  · have hzb : ¬ z ≤ b := by
+      intro he
+      have := f.val.monotone he
+      omega
+    exact ⟨z,le_rfl,(exchange hb hz h hzb).2⟩
+
+theorem transport (i d : ℕ) (hi : 1 ≤ i) (f : Word P) (z : P) (hz : f.val z = i+d) :
+    ∃ a ≤ z, (sweep i d f).val a = i := by
+  induction d generalizing i with
+  | zero => exact ⟨z,le_rfl,hz⟩
+  | succ d ih =>
+    obtain ⟨b,hb,eq⟩ := ih (i+1) (by omega) (by omega)
+    obtain ⟨a,ha,e⟩ := down i hi _ b eq
+    exact ⟨a,ha.trans hb,e⟩
+
+theorem before_symm (i d : ℕ) (f : Word P) (z : P) (hz : f.val z < i) :
+    ((sweep i d).symm f).val z = f.val z := by
+  let g : Word P := (sweep i d).symm f
+  obtain ⟨a,ha⟩ := place g (f.val z) (rank f z).1 (rank f z).2
+  have e : (sweep i d g).val a = f.val z := (before i d g a (ha ▸ hz)).trans ha
+  rw [show sweep i d g = f from Equiv.apply_symm_apply _ _] at e
+  exact (inj f e) ▸ ha
 
 theorem step_after (i : ℕ) (f : Word P) (z : P) (hz : i+1 < f.val z) :
     (step i f).val z = f.val z := by
@@ -1162,10 +1196,202 @@ theorem strong (x y : P)
     exact fraction acn (by omega) (by omega) F full
 end MixedMarks.Weighted
 
+namespace MixedMarks.Weighted
+variable {P : Type} [PartialOrder P] [Finite P] {x y : P}
+
+/-- Mark a label, sweep its position back to the first unprotected rank
+and record its old position. The output label can be any predecessor
+of the mark. Keeping the old position still makes the map injective. -/
+theorem sweepCount (U V : Set (Word P)) (S : Set P) (i k : ℕ)
+    (bounds : ∀ f ∈ U, ∀ z ∈ S, i < f.val z ∧ f.val z ≤ k)
+    (target : ∀ f ∈ U, ∀ z ∈ S, ∀ g : Word P,
+      (∀ d, f.val d ≤ i → g.val d = f.val d) →
+      (∀ d, g.val d ≤ i → g.val d = f.val d) →
+      (∃ a ≤ z, g.val a = i+1) → g ∈ V) :
+    S.ncard * U.ncard ≤ (k-i) * V.ncard := by
+  let φ : P × Word P → ℕ × Word P := fun ⟨z,f⟩ =>
+    (f.val z, advance P (i+1) (f.val z) f)
+  have into : Set.MapsTo φ (S ×ˢ U) (Set.Ioc i k ×ˢ V) := by
+    rintro ⟨z,f⟩ ⟨hz,hf⟩
+    obtain ⟨lo,hi⟩ := bounds f hf z hz
+    let d := f.val z - (i+1)
+    let g := sweep (i+1) d f
+    refine ⟨⟨lo,hi⟩,target f hf z hz g ?_ ?_ ?_⟩
+    · exact fun a ha => before _ _ _ _ (by omega)
+    · intro a ha
+      have e := before_symm (i+1) d g a (by omega)
+      rw [show (sweep (i+1) d).symm g = f from Equiv.symm_apply_apply _ _] at e
+      exact e.symm
+    · exact transport (i+1) d (by omega) f z (by unfold d; omega)
+  have one : Set.InjOn φ (S ×ˢ U) := by
+    rintro ⟨z,f⟩ _ ⟨a,g⟩ _ e
+    have h : f.val z = g.val a := congrArg Prod.fst e
+    have j : advance P (i+1) (f.val z) f = advance P (i+1) (g.val a) g :=
+      congrArg Prod.snd e
+    rw [h] at j
+    have fg := (advance P _ _).injective j
+    subst g
+    rw [inj f h]
+  have le := Set.ncard_le_ncard_of_injOn _ into one
+    ((Set.finite_Ioc _ _).prod (Set.toFinite _))
+  rwa [Set.ncard_prod,Set.ncard_prod,Set.ncard_Ioc_nat] at le
+
+/-- A predecessor outside the upper cone is harmless if it is
+already in the protected prefix by the end of rank i. -/
+def marks (x y : P) (i k : ℕ) := {z | y < z ∧ L z ≤ k ∧
+  ∀ a, a ≤ z → a = x ∨ y ≤ a ∨ L a ≤ i}
+
+theorem rankLe (f : Word P) (z : P) : f.val z ≤ L z := by
+  have h := finish f z
+  unfold L
+  omega
+
+theorem gapStep (x y : P) (i k : ℕ) (hi : 2 ≤ i) :
+    (k-i) * (gap x y (i+1)).ncard ≤
+      (k-i-(marks x y i k).ncard) * (gap x y i).ncard := by
+  have h : (marks x y i k).ncard * (gap x y i).ncard ≤
+      (k-i) * (gap x y i \ gap x y (i+1)).ncard := by
+    apply sweepCount
+    · intro f hf z hz
+      exact ⟨hf.2 z hz.1,(rankLe f z).trans hz.2.1⟩
+    · rintro f ⟨⟨fx,fy⟩,hg⟩ z ⟨_,_,ok⟩ g keep back ⟨a,az,atA⟩
+      have gx : g.val x = 1 := (keep x (by omega)).trans fx
+      have gy : g.val y = 2 := (keep y (by omega)).trans fy
+      refine ⟨⟨⟨gx,gy⟩,?_⟩,?_⟩
+      · intro d yd
+        by_contra! le
+        exact (hg d yd).not_ge ((back d le) ▸ le)
+      · intro t
+        rcases ok a az with rfl|ya|early
+        · omega
+        · have lt : y < a := lt_of_le_of_ne ya (by rintro rfl; omega)
+          exact (t.2 a lt).ne atA.symm
+        · have := (rankLe g a).trans early
+          omega
+  have sub : gap x y (i+1) ⊆ gap x y i :=
+    fun _ hf => ⟨hf.1,fun d hd => Nat.lt_of_succ_lt (hf.2 d hd)⟩
+  have eq := congrArg ((k-i) * ·) (Set.ncard_sdiff_add_ncard_of_subset sub)
+  rw [Nat.mul_add] at eq
+  rw [Nat.sub_mul (k-i) (marks x y i k).ncard]
+  omega
+
+def privateSet (x y : P) (r : ℕ) := {z | ¬x ≤ z ∧ z ≠ y ∧ L z ≤ r}
+
+/-- On the other side, moving a private label to position two
+forces a word beginning with y but without x in position two. -/
+theorem reverseStep (base : ∀ a, x ≤ a ∨ y ≤ a) (xy : ¬x ≤ y) (yx : ¬y ≤ x) (r : ℕ) :
+    (r-1) * (W x y).ncard ≤ (r-1-(privateSet x y r).ncard) * (Lead y x).ncard := by
+  have base' : ∀ a, y ≤ a ∨ x ≤ a := fun a => (base a).symm
+  have h : (privateSet x y r).ncard * (Lead y x).ncard ≤
+      (r-1) * (Lead y x \ W y x).ncard := by
+    apply sweepCount
+    · intro f hf z hz
+      have fy := starts base' hf
+      have lt := strictly f (lt_of_le_of_ne ((base z).resolve_left hz.1) hz.2.1.symm)
+      exact ⟨by omega,(rankLe f z).trans hz.2.2⟩
+    · rintro f hf z hz g keep _ ⟨a,az,ga⟩
+      have gy : g.val y = 1 := (keep y (starts base' hf).le).trans (starts base' hf)
+      constructor
+      · change g.val y < g.val x
+        have ne := (inj g).ne (show y ≠ x from fun e => xy e.ge)
+        have := (rank g x).1
+        omega
+      · intro t
+        exact hz.1 ((inj g (t.2.trans ga.symm)).le.trans az)
+  have sub : W y x ⊆ Lead y x := by
+    intro f hf
+    change f.val y < f.val x
+    rw [hf.1,hf.2]
+    decide
+  have eq := congrArg ((r-1) * ·) (Set.ncard_sdiff_add_ncard_of_subset sub)
+  rw [Nat.mul_add] at eq
+  refine (Nat.mul_le_mul_left _ (flipSize xy yx)).trans ?_
+  rw [Nat.sub_mul (r-1) (privateSet x y r).ncard]
+  omega
+end MixedMarks.Weighted
+
+namespace MixedMarks.Weighted
+variable {P : Type} [PartialOrder P] [Finite P] {x y : P}
+
+/-- A finite certificate. Each rank can use its own cutoff. The
+integer scale q lets one clear all denominators at once. -/
+def Profile (x y : P) : Prop :=
+  ∃ (p : ℕ → ℕ) (q r : ℕ), 0 < q ∧ 1 < r ∧
+    p 2 * (r-1-(privateSet x y r).ncard) ≤ 2*q*(r-1) ∧
+    ∀ i, 2 ≤ i → i ≤ L y → ∃ k, i < k ∧
+      q*(k-i) + p (i+1)*(k-i-(marks x y i k).ncard) ≤ p i*(k-i)
+
+def tail (x y : P) (i : ℕ) := {f ∈ Lead x y | i ≤ f.val y}
+
+/-- Charge each possible rank of y once. The price at rank i pays
+for the i-th layer and the remaining price at rank i+1. -/
+theorem pay (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
+    (p : ℕ → ℕ) (q : ℕ)
+    (stepCost : ∀ i, 2 ≤ i → i ≤ L y → ∃ k, i < k ∧
+      q*(k-i) + p (i+1)*(k-i-(marks x y i k).ncard) ≤ p i*(k-i)) :
+    q*(Lead x y).ncard ≤ p 2*(W x y).ncard := by
+  have bound (t i : ℕ) (lo : 2 ≤ i) (hi : L y < i+t) :
+      q*(tail x y i).ncard ≤ p i*(gap x y i).ncard := by
+    induction t generalizing i
+    all_goals by_cases lim : i ≤ L y
+    all_goals try
+      have empty : tail x y i = ∅ := Set.eq_empty_of_forall_notMem
+        (fun f hf => lim (hf.2.trans (rankLe f y)))
+      simp [empty]
+    · omega
+    · rename_i t ih
+      obtain ⟨k,ik,bill⟩ := stepCost i lo lim
+      have sub : tail x y i ⊆ layer x y i ∪ tail x y (i+1) := by
+        rintro f ⟨hf,le⟩
+        rcases le.eq_or_lt with eq|gt
+        · exact Or.inl ⟨hf,eq.symm⟩
+        · exact Or.inr ⟨hf,gt⟩
+      have add := (Set.ncard_mono sub).trans (Set.ncard_union_le _ _)
+      have payNow := Nat.mul_le_mul_left q (layerBound base hy i)
+      have payLater := ih (i+1) (by omega) (by omega)
+      have joined := (Nat.mul_le_mul_left q add).trans
+        ((Nat.mul_add _ _ _).le.trans (Nat.add_le_add payNow payLater))
+      refine joined.trans ?_
+      apply Nat.le_of_mul_le_mul_left _ (Nat.sub_pos_of_lt ik)
+      rw [Nat.mul_add, Nat.mul_left_comm (k-i) q, Nat.mul_left_comm (k-i) (p (i+1)),
+        Nat.mul_left_comm (k-i) (p i)]
+      have drop := Nat.mul_le_mul_left (p (i+1)) (gapStep x y i k lo)
+      have h := Nat.mul_le_mul_right (gap x y i).ncard bill
+      rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc, Nat.mul_assoc] at h
+      exact (Nat.add_le_add_left drop _).trans h
+  have sub : Lead x y ⊆ tail x y 2 := by
+    intro f hf
+    have lt : f.val x < f.val y := hf
+    have := (rank f x).1
+    exact ⟨hf,by omega⟩
+  exact (Nat.mul_le_mul_left q (Set.ncard_mono sub)).trans
+    ((bound (L y) 2 le_rfl (by omega)).trans
+      (Nat.mul_le_mul_left _ (Set.ncard_mono fun _ hf => hf.1)))
+
+/-- The orientation x before y cannot have more than two thirds
+of the extensions if this profile exists. Equality is allowed. -/
+theorem profileBound (base : ∀ a, x ≤ a ∨ y ≤ a)
+    (hx : ∀ a, ¬a < x) (hy : ∀ a, ¬a < y) (ne : x ≠ y) (cert : Profile x y) :
+    (Lead x y).ncard ≤ 2*(Lead y x).ncard := by
+  obtain ⟨p,q,r,hq,hr,init,stepCost⟩ := cert
+  have xy : ¬x ≤ y := fun h => hy x (lt_of_le_of_ne h ne)
+  have yx : ¬y ≤ x := fun h => hx y (lt_of_le_of_ne h ne.symm)
+  have h := Nat.mul_le_mul_left (r-1) (pay base hy p q stepCost)
+  rw [Nat.mul_left_comm (r-1) (p 2)] at h
+  have cost := Nat.mul_le_mul_left (p 2) (reverseStep base xy yx r)
+  have top := Nat.mul_le_mul_right (Lead y x).ncard init
+  rw [Nat.mul_assoc, Nat.mul_assoc] at top
+  apply Nat.le_of_mul_le_mul_left _ hq
+  apply Nat.le_of_mul_le_mul_left _ (Nat.sub_pos_of_lt hr)
+  refine (h.trans (cost.trans top)).trans ?_
+  exact le_of_eq (by ac_rfl)
+
+end MixedMarks.Weighted
+
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1.H4 := by
   intro P i j x y two hx hy ne
   dsimp only
-  intro sy test F full win
+  intro window F full win
   have base : ∀ a : P, x ≤ a ∨ y ≤ a := by
     let M := {m : P | ∀ z, ¬z < m}
     have sub : ({x,y} : Set P) ⊆ M := by
@@ -1181,6 +1407,10 @@ theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R
     rcases (show m=x ∨ m=y from mm) with h|h
     · exact .inl (h ▸ ma)
     exact .inr (h ▸ ma)
+  rcases window with ⟨sy,test⟩|cert
+  case inr =>
+    exact False.elim ((MixedMarks.Weighted.toLead x y ne F full win).not_ge
+      (MixedMarks.Weighted.profileBound base hx hy ne cert))
   refine MixedMarks.Weighted.strong x y hx hy ne base sy ?_ F full win
   rcases test with ⟨b,⟨yb,hb⟩,xb,k⟩|⟨S,v,q,l,r,g⟩
   · left
