@@ -10,7 +10,13 @@ The rank advances use the adjacent involutions of Ayyer, Klee and
 Schilling (arXiv:1205.7074), adapted from our marked-extension work
 in PR 303236. The two-minimum arguments build on MinimumFrontier.
 The final section uses a separate rank cutoff at every prefix length.
-It has no fixed bound on either minimum and includes the endpoints. -/
+It has no fixed bound on either minimum and includes the endpoints.
+The proof tracks a chosen label z above or equal to the first minimum
+x. Arrival.exclude bounds its probability of beating the other minimum.
+While z is still absent we use its predecessor count and the size of
+its upper cone to bound the next step. Setting z=x and using the same
+price for both cases proves the rank profile part of H4. This extends
+the earlier ChatGPT-assisted argument about the first position of z. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -1321,71 +1327,384 @@ def Profile (x y : P) : Prop :=
     ∀ i, 2 ≤ i → i ≤ L y → ∃ k, i < k ∧
       q*(k-i) + p (i+1)*(k-i-(marks x y i k).ncard) ≤ p i*(k-i)
 
-def tail (x y : P) (i : ℕ) := {f ∈ Lead x y | i ≤ f.val y}
+end MixedMarks.Weighted
 
-/-- Charge each possible rank of y once. The price at rank i pays
-for the i-th layer and the remaining price at rank i+1. -/
-theorem pay (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
-    (p : ℕ → ℕ) (q : ℕ)
-    (stepCost : ∀ i, 2 ≤ i → i ≤ L y → ∃ k, i < k ∧
-      q*(k-i) + p (i+1)*(k-i-(marks x y i k).ncard) ≤ p i*(k-i)) :
-    q*(Lead x y).ncard ≤ p 2*(W x y).ncard := by
-  have bound (t i : ℕ) (lo : 2 ≤ i) (hi : L y < i+t) :
-      q*(tail x y i).ncard ≤ p i*(gap x y i).ncard := by
-    induction t generalizing i
-    all_goals by_cases lim : i ≤ L y
-    all_goals try
-      have empty : tail x y i = ∅ := Set.eq_empty_of_forall_notMem
-        (fun f hf => lim (hf.2.trans (rankLe f y)))
-      simp [empty]
-    · omega
-    · rename_i t ih
-      obtain ⟨k,ik,bill⟩ := stepCost i lo lim
-      have sub : tail x y i ⊆ layer x y i ∪ tail x y (i+1) := by
-        rintro f ⟨hf,le⟩
-        rcases le.eq_or_lt with eq|gt
-        · exact Or.inl ⟨hf,eq.symm⟩
-        · exact Or.inr ⟨hf,gt⟩
-      have add := (Set.ncard_mono sub).trans (Set.ncard_union_le _ _)
-      have payNow := Nat.mul_le_mul_left q (layerBound base hy i)
-      have payLater := ih (i+1) (by omega) (by omega)
-      have joined := (Nat.mul_le_mul_left q add).trans
-        ((Nat.mul_add _ _ _).le.trans (Nat.add_le_add payNow payLater))
-      refine joined.trans ?_
-      apply Nat.le_of_mul_le_mul_left _ (Nat.sub_pos_of_lt ik)
-      rw [Nat.mul_add, Nat.mul_left_comm (k-i) q, Nat.mul_left_comm (k-i) (p (i+1)),
-        Nat.mul_left_comm (k-i) (p i)]
-      have drop := Nat.mul_le_mul_left (p (i+1)) (gapStep x y i k lo)
-      have h := Nat.mul_le_mul_right (gap x y i).ncard bill
-      rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_assoc, Nat.mul_assoc] at h
-      exact (Nat.add_le_add_left drop _).trans h
-  have sub : Lead x y ⊆ tail x y 2 := by
+namespace MixedMarks.Weighted.Arrival
+variable {P : Type} [PartialOrder P] [Finite P] {x y z : P} {i : ℕ}
+
+/-- Reverse the sweep. At each stage the marked label or a successor
+reaches the far end of the interval. -/
+theorem right (i d : ℕ) (f : Word P) (z : P) (hz : f.val z = i)
+    (hi : i+d ≤ Nat.card P) :
+    ∃ b, z ≤ b ∧ ((sweep i d).symm f).val b = i+d := by
+  induction d generalizing i f z with
+  | zero => exact ⟨z,le_rfl,hz⟩
+  | succ d ih =>
+    obtain ⟨a,ha⟩ := place f (i+1) (by omega) (by omega)
+    have t : ∃ b, z ≤ b ∧ (step i f).val b = i+1 := by
+      by_cases za : z ≤ a
+      · have nf : ¬Free i f := by
+          rintro ⟨u,v,hu,hv,uv,_⟩
+          apply uv
+          rwa [inj f (hu.trans hz.symm), inj f (hv.trans ha.symm)]
+        exact ⟨a,za,show (move i f).val a = i+1 by rw [fixed nf,ha]⟩
+      · have az : ¬a ≤ z := fun h => by have := f.val.monotone h; omega
+        exact ⟨z,le_rfl,(exchange hz ha za az).1⟩
+    obtain ⟨b,zb,e⟩ := t
+    obtain ⟨c,bc,g⟩ := ih (i+1) _ _ e (by omega)
+    exact ⟨c,zb.trans bc,g.trans (by omega)⟩
+
+def seen (x y z : P) (i : ℕ) := {f ∈ layer x y i | f.val z < i}
+def waiting (x y z : P) (i : ℕ) := {f ∈ layer x y i | i < f.val z}
+def arrives (x y z : P) (i : ℕ) := {f ∈ waiting x y z i | f.val z = i+1}
+
+/-- Recording a successor of z recovers the chosen endpoint, then
+the inverse permutation recovers the word. -/
+theorem first (x y z : P) (i : ℕ) :
+    (Nat.card P-i) * (arrives x y z i).ncard ≤
+      (Set.Ici z).ncard * (waiting x y z i).ncard := by
+  classical
+  let A := Set.Ioc i (Nat.card P) ×ˢ arrives x y z i
+  let g (v : ℕ × Word P) := (sweep (i+1) (v.1-(i+1))).symm v.2
+  have ok (v : ℕ × Word P) (hv : v ∈ A) :
+      ∃ b, z ≤ b ∧ (g v).val b = v.1 := by
+    obtain ⟨lo,hi⟩ := hv.1
+    obtain ⟨b,hb,e⟩ := right (i+1) (v.1-(i+1)) v.2 z hv.2.2 (by omega)
+    exact ⟨b,hb,e.trans (by omega)⟩
+  let b (v : ℕ × Word P) := if h : v ∈ A then (ok v h).choose else z
+  have prop (v) (hv : v ∈ A) : z ≤ b v ∧ (g v).val (b v) = v.1 := by
+    simp only [b,dif_pos hv]; exact (ok v hv).choose_spec
+  let φ := fun v => (b v,g v)
+  have into : Set.MapsTo φ A (Set.Ici z ×ˢ waiting x y z i) := by
+    intro v hv
+    have e : v.2.val y = i := hv.2.1.1.2
+    have a : v.2.val x < v.2.val y := hv.2.1.1.1
+    have ey : (g v).val y = i := (before_symm _ _ _ _ (by omega)).trans e
+    have ex : (g v).val x = v.2.val x := before_symm _ _ _ _ (by omega)
+    refine ⟨(prop v hv).1,⟨show (g v).val x < (g v).val y by omega,ey⟩,?_⟩
+    change i < (g v).val z
+    by_contra! early
+    have eq := before (i+1) (v.1-(i+1)) (g v) z (by omega)
+    rw [show sweep (i+1) (v.1-(i+1)) (g v) = v.2 from Equiv.apply_symm_apply _ _] at eq
+    have e' : v.2.val z = i+1 := hv.2.2
+    omega
+  have one : Set.InjOn φ A := by
+    intro v hv w hw e
+    have a : b v = b w := congrArg Prod.fst e
+    have c : g v = g w := congrArg Prod.snd e
+    have t := (prop v hv).2
+    rw [a,c,(prop w hw).2] at t
+    apply Prod.ext t.symm
+    unfold g at c
+    rw [t] at c
+    exact (sweep _ _).symm.injective c
+  have h := Set.ncard_le_ncard_of_injOn _ into one
+  unfold A at h
+  rwa [Set.ncard_prod,Set.ncard_prod,Set.ncard_Ioc_nat] at h
+
+end MixedMarks.Weighted.Arrival
+
+namespace MixedMarks.Weighted.Arrival
+variable {P : Type} [PartialOrder P] [Finite P] {x y z : P} {i : ℕ}
+
+def stays (y : P) (U : Set (Word P)) (i : ℕ) :=
+  {f ∈ U | ∀ a, y < a → i+1 < f.val a}
+
+noncomputable def H (x y : P) (i k : ℕ) := k-i-(marks x y i k).ncard
+
+theorem onward (k : ℕ) (U : Set (Word P)) (sub : U ⊆ layer x y i)
+    (closed : ∀ f ∈ U, ∀ g : Word P,
+      (∀ a, f.val a ≤ i → g.val a = f.val a) →
+      (∀ a, g.val a ≤ i → g.val a = f.val a) → g ∈ U) :
+    (k-i)*(stays y U i).ncard ≤ H x y i k*U.ncard := by
+  have b : (marks x y i k).ncard*U.ncard ≤
+      (k-i)*(U \ stays y U i).ncard := by
+    apply sweepCount
+    · intro f hf a ha
+      have lt := strictly f ha.1
+      rw [(sub hf).2] at lt
+      exact ⟨lt,(rankLe f a).trans ha.2.1⟩
+    · rintro f hf w ⟨_,_,ok⟩ g keep back ⟨a,ha,e⟩
+      have hu := sub (closed f hf g keep back)
+      have gy : g.val y = i := hu.2
+      have gx : g.val x < g.val y := hu.1
+      refine ⟨closed f hf g keep back,?_⟩
+      intro t
+      rcases ok a ha with rfl|ya|early
+      · omega
+      · have h : y < a := lt_of_le_of_ne ya (by rintro rfl; omega)
+        exact (t.2 a h).ne e.symm
+      · have := (rankLe g a).trans early
+        omega
+  have sub' : stays y U i ⊆ U := fun _ hf => hf.1
+  have e := congrArg ((k-i)* ·) (Set.ncard_sdiff_add_ncard_of_subset sub')
+  rw [Nat.mul_add] at e
+  unfold H
+  rw [Nat.sub_mul (k-i) (marks x y i k).ncard]
+  omega
+
+theorem back (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
+    (lo : 2 ≤ i) {f : Word P} (hf : f ∈ layer x y (i+1)) :
+    step i f ∈ stays y (layer x y i) i ∧ ∀ a, f.val a = i → (step i f).val a = i+1 := by
+  have fx := starts base hf.1
+  have fy : f.val y = i+1 := hf.2
+  obtain ⟨b,hb⟩ := place f i (by omega) (by have := (rank f y).2;omega)
+  have by' : ¬b ≤ y := fun h => hy b (lt_of_le_of_ne h (by rintro rfl;omega))
+  have yb : ¬y ≤ b := fun h => by have := f.val.monotone h;omega
+  obtain ⟨eb,ey⟩ := exchange hb fy by' yb
+  change (step i f).val y = i at ey
+  have ex : (step i f).val x = 1 := (step_lt i f x (by omega)).trans fx
+  refine ⟨⟨⟨show (step i f).val x < (step i f).val y by omega,ey⟩,?_⟩,?_⟩
+  · intro a ha
+    have lt := strictly f ha
+    rw [step_after _ _ _ (by omega)]
+    omega
+  · intro a ha
+    rw [inj f (ha.trans hb.symm)]
+    exact eb
+
+theorem steps (k : ℕ) (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
+    (yz : ¬y ≤ z) (lo : 2 ≤ i) :
+    (k-i)*(seen x y z (i+1)).ncard ≤
+      H x y i k*(seen x y z i).ncard + (k-i)*(arrives x y z i).ncard ∧
+    (k-i)*((waiting x y z (i+1)).ncard+(arrives x y z i).ncard) ≤
+      H x y i k*(waiting x y z i).ncard := by
+  constructor
+  · have bound := onward k (x:=x) (y:=y) (i:=i) (seen x y z i) (fun _ h => h.1) (by
+      rintro f ⟨⟨fx,fy⟩,fz⟩ g keep _
+      change f.val x < f.val y at fx
+      have gx := keep x (by omega)
+      have gy := keep y fy.le
+      have gz := keep z fz.le
+      exact ⟨⟨show g.val x < g.val y by omega,gy.trans fy⟩,by omega⟩)
+    have into : Set.MapsTo (step i) (seen x y z (i+1))
+        (stays y (seen x y z i) i ∪ arrives x y z i) := by
+      rintro f ⟨hf,hz⟩
+      obtain ⟨⟨g,u⟩,mov⟩ := back base hy lo hf
+      rcases (Nat.le_of_lt_succ hz).eq_or_lt with e|e
+      · exact Or.inr ⟨⟨g,(mov z e).symm ▸ Nat.lt_succ_self i⟩,mov z e⟩
+      · exact Or.inl ⟨⟨g,(step_lt _ _ _ e).symm ▸ e⟩,u⟩
+    have a := (Set.ncard_le_ncard_of_injOn _ into (step i).injective.injOn).trans
+      (Set.ncard_union_le _ _)
+    exact (Nat.mul_le_mul_left _ a).trans ((Nat.mul_add _ _ _).le.trans
+      (Nat.add_le_add_right bound _))
+  · let V := stays y (waiting x y z i) i
+    have bound := onward k (x:=x) (y:=y) (i:=i) (waiting x y z i) (fun _ h => h.1) (by
+      rintro f ⟨⟨fx,fy⟩,fz⟩ g keep restore
+      change f.val x < f.val y at fx
+      have gx := keep x (by omega)
+      have gy := keep y fy.le
+      refine ⟨⟨show g.val x < g.val y by omega,gy.trans fy⟩,?_⟩
+      by_contra! lt
+      have := restore z lt
+      omega)
+    have sub : arrives x y z i ⊆ V := by
+      rintro f ⟨u,e⟩
+      refine ⟨u,?_⟩
+      intro a ya
+      have lt := strictly f ya
+      have fy := u.1.2
+      have ne : f.val a ≠ f.val z := (inj f).ne (fun h => yz (h ▸ ya.le))
+      omega
+    have into : Set.MapsTo (step i) (waiting x y z (i+1)) (V \ arrives x y z i) := by
+      rintro f ⟨hf,hz⟩
+      obtain ⟨⟨g,u⟩,_⟩ := back base hy lo hf
+      have e := step_after i f z hz
+      exact ⟨⟨⟨g,by omega⟩,u⟩,fun h => hz.ne (h.2.symm.trans e)⟩
+    have a := Set.ncard_le_ncard_of_injOn _ into (step i).injective.injOn
+    exact (Nat.mul_le_mul_left _ ((Nat.add_le_add_right a _).trans
+      (Set.ncard_sdiff_add_ncard_of_subset sub).le)).trans bound
+
+end MixedMarks.Weighted.Arrival
+
+namespace MixedMarks.Weighted.Arrival
+variable {P : Type} [PartialOrder P] [Finite P] {x y z : P} {i : ℕ}
+
+noncomputable def rate (x y z : P) (i k : ℕ) :=
+  if (Set.Iic z).ncard ≤ i then min (if k ≤ Nat.card P then (Set.Ici z).ncard else k-i) (H x y i k) else 0
+
+theorem costCap (k : ℕ) (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
+    (yz : ¬y ≤ z) (lo : 2 ≤ i) :
+    (k-i)*(arrives x y z i).ncard ≤ rate x y z i k*(waiting x y z i).ncard := by
+  unfold rate
+  split
+  · by_cases h : (if k ≤ Nat.card P then (Set.Ici z).ncard else k-i) ≤ H x y i k
+    · rw [min_eq_left h]
+      split
+      · rename_i kn
+        exact (Nat.mul_le_mul_right _ (Nat.sub_le_sub_right kn i)).trans (first _ _ _ _)
+      · exact Nat.mul_le_mul_left _ (Set.ncard_mono fun _ e => e.1)
+    · rw [min_eq_right (le_of_not_ge h)]
+      exact (Nat.mul_le_mul_left _ (Nat.le_add_left _ _)).trans (steps k base hy yz lo).2
+  · rename_i lt
+    have em : arrives x y z i = ∅ := by
+      apply Set.eq_empty_of_forall_notMem
+      intro f hf
+      have fy : f.val y = i := hf.1.1.2
+      have fz : f.val z = i+1 := hf.2
+      have b : (insert y (Set.Iic z)).ncard ≤ (Set.Icc 1 (i+1)).ncard := by
+        refine Set.ncard_le_ncard_of_injOn f.val ?_ (inj f).injOn
+        rintro a (rfl|h)
+        · exact ⟨(rank f _).1,by omega⟩
+        · exact ⟨(rank f _).1,(f.val.monotone h).trans fz.le⟩
+      rw [Set.ncard_insert_of_notMem (show y ∉ Set.Iic z from yz),Set.ncard_Icc_nat] at b
+      omega
+    simp [em]
+
+theorem bill {D A B A' B' C h c q s u t v : ℕ}
+    (pos : 0 < D) (p : D*A' ≤ h*A + D*C) (r : D*(B'+C) ≤ h*B)
+    (m : D*C ≤ c*B) (vt : v ≤ t)
+    (a : q*D+h*t ≤ D*s) (b : h*v+c*(t-v) ≤ D*(u+2*q)) :
+    q*A+t*A'+v*B' ≤ s*A+u*B+2*q*B := by
+  apply Nat.le_of_mul_le_mul_left _ pos
+  have mt := Nat.mul_le_mul_left (t-v) m
+  have adjust : t = (t-v)+v := (Nat.sub_add_cancel vt).symm
+  have e := congrArg (· * (D*C)) adjust
+  linarith only [mt,e,Nat.mul_le_mul_left t p,Nat.mul_le_mul_left v r,
+    Nat.mul_le_mul_right A a,Nat.mul_le_mul_right B b]
+
+def Test (x y z : P) : Prop :=
+  ∃ (s u : ℕ → ℕ) (q r : ℕ), 0 < q ∧ 1 < r ∧
+    u 2*(r-1-(privateSet x y r).ncard) ≤ 2*q*(r-1) ∧
+    (x = z → s 2 ≤ u 2) ∧ (2 ≤ L y → q ≤ s (L y)) ∧
+    ∀ i, 2 ≤ i → i < L y → ∃ k, i < k ∧
+      let D := k-i
+      u (i+1) ≤ s (i+1) ∧ q*D+H x y i k*s (i+1) ≤ D*s i ∧
+      H x y i k*u (i+1)+rate x y z i k*(s (i+1)-u (i+1)) ≤ D*(u i+2*q)
+end MixedMarks.Weighted.Arrival
+
+namespace MixedMarks.Weighted.Arrival
+variable {P : Type} [PartialOrder P] [Finite P] {x y z : P} {i : ℕ}
+
+def wins (y z : P) (i : ℕ) := {f ∈ Lead z y | i ≤ f.val y}
+def misses (x y z : P) (i : ℕ) := {f ∈ Lead x y | f.val y < f.val z ∧ i ≤ f.val y}
+
+theorem splitWin (xz : x ≤ z) (i : ℕ) :
+    (wins y z i).ncard = (seen x y z i).ncard+(wins y z (i+1)).ncard := by
+  have split : wins y z i = seen x y z i ∪ wins y z (i+1) := by
+    ext f
+    change f.val z < f.val y ∧ i ≤ f.val y ↔
+      ((f.val x < f.val y ∧ f.val y = i) ∧ f.val z < i) ∨
+      f.val z < f.val y ∧ i+1 ≤ f.val y
+    have := f.val.monotone xz
+    omega
+  rw [split,Set.ncard_union_eq]
+  exact Set.disjoint_left.mpr (fun f h g => by have := h.1.2;have := g.2;omega)
+
+theorem splitMiss (x y z : P) (i : ℕ) :
+    (misses x y z i).ncard = (waiting x y z i).ncard+(misses x y z (i+1)).ncard := by
+  have split : misses x y z i = waiting x y z i ∪ misses x y z (i+1) := by
+    ext f
+    change f.val x < f.val y ∧ f.val y < f.val z ∧ i ≤ f.val y ↔
+      ((f.val x < f.val y ∧ f.val y = i) ∧ i < f.val z) ∨
+      f.val x < f.val y ∧ f.val y < f.val z ∧ i+1 ≤ f.val y
+    omega
+  rw [split,Set.ncard_union_eq]
+  exact Set.disjoint_left.mpr (fun f h g => by have := h.1.2;have := g.2.2;omega)
+
+/-- A structural test preventing a selected label z from beating y
+in strictly more than two thirds of linear extensions. -/
+theorem exclude (base : ∀ a, x ≤ a ∨ y ≤ a)
+    (hy : ∀ a, ¬a < y)
+    (xz : x ≤ z) (yz : ¬y ≤ z) (cert : Test x y z) :
+    (Lead z y).ncard ≤ 2*(Lead y z).ncard := by
+  obtain ⟨s,u,q,r,pos,hr,init,start,last,prices⟩ := cert
+  have yx : ¬y ≤ x := fun h => yz (h.trans xz)
+  have xy : ¬x ≤ y := fun h => hy x (lt_of_le_of_ne h (fun e => yx e.ge))
+  have bd (t i : ℕ) (lo : 2 ≤ i) (hi : L y < i+t) :
+      q*(wins y z i).ncard ≤ s i*(seen x y z i).ncard +
+        u i*(waiting x y z i).ncard + 2*q*(misses x y z i).ncard := by
+    have vanish (j : ℕ) (hj : L y < j) : wins y z j = ∅ :=
+      Set.eq_empty_of_forall_notMem (fun f hf => hj.not_ge (hf.2.trans (rankLe f y)))
+    induction t generalizing i with
+    | zero => simp [vanish i (by omega)]
+    | succ t ih =>
+      by_cases le : i ≤ L y
+      · rw [splitWin xz,splitMiss,mul_add,mul_add]
+        rcases le.eq_or_lt with e|lt
+        · subst i
+          rw [vanish (L y+1) (by omega),Set.ncard_empty,mul_zero,add_zero]
+          exact (Nat.mul_le_mul_right _ (last lo)).trans (by omega)
+        have ih' := ih (i+1) (by omega) (by omega)
+        obtain ⟨k,ik,c,d,e⟩ := prices i lo lt
+        obtain ⟨a,b⟩ := steps k base hy yz lo
+        have h := bill (Nat.sub_pos_of_lt ik) a b (costCap k base hy yz lo) c d e
+        omega
+      · simp [vanish i (by omega)]
+  have win2 : Lead z y ⊆ wins y z 2 := by
     intro f hf
-    have lt : f.val x < f.val y := hf
-    have := (rank f x).1
+    have lt : f.val z < f.val y := hf
+    have := (rank f z).1
     exact ⟨hf,by omega⟩
-  exact (Nat.mul_le_mul_left q (Set.ncard_mono sub)).trans
-    ((bound (L y) 2 le_rfl (by omega)).trans
-      (Nat.mul_le_mul_left _ (Set.ncard_mono fun _ hf => hf.1)))
+  have cover : seen x y z 2 ∪ waiting x y z 2 ⊆ W x y := by
+    rintro f (h|h) <;> exact ⟨starts base h.1.1,h.1.2⟩
+  have disjoint : Disjoint (seen x y z 2) (waiting x y z 2) :=
+    Set.disjoint_left.mpr fun f h g => h.2.not_ge g.2.le
+  have cnt := Set.ncard_mono cover
+  rw [Set.ncard_union_eq disjoint] at cnt
+  have smaller : s 2*(seen x y z 2).ncard ≤ u 2*(seen x y z 2).ncard := by
+    rcases xz.eq_or_lt with e|e
+    · exact Nat.mul_le_mul_right _ (start e)
+    · have zero : seen x y z 2 = ∅ := by
+        apply Set.eq_empty_of_forall_notMem
+        rintro f ⟨_,lt⟩
+        have := (rank f x).1
+        have := strictly f e
+        omega
+      simp [zero]
+  have rev : u 2*((seen x y z 2).ncard+(waiting x y z 2).ncard) ≤ 2*q*(Lead y x).ncard := by
+    apply Nat.le_of_mul_le_mul_left _ (Nat.sub_pos_of_lt hr)
+    rw [Nat.mul_left_comm (r-1) (u 2),Nat.mul_left_comm (r-1) (2*q)]
+    have b := Nat.mul_le_mul_left (u 2) ((Nat.mul_le_mul_left (r-1)
+      cnt).trans (reverseStep base xy yx r))
+    have g := Nat.mul_le_mul_right (Lead y x).ncard init
+    rw [Nat.mul_assoc,Nat.mul_assoc] at g
+    exact b.trans g
+  have inc : misses x y z 2 ∪ Lead y x ⊆ Lead y z := by
+    rintro f (h|h)
+    · exact h.2.1
+    · exact lt_of_lt_of_le (show f.val y < f.val x from h) (f.val.monotone xz)
+  have dis : Disjoint (misses x y z 2) (Lead y x) :=
+    Set.disjoint_left.mpr (fun f h g => (show f.val x < f.val y from h.1).not_ge
+      (show f.val y < f.val x from g).le)
+  have cmp := Set.ncard_mono inc
+  rw [Set.ncard_union_eq dis] at cmp
+  have b := (Nat.mul_le_mul_left q (Set.ncard_mono win2)).trans (bd (L y) 2 le_rfl (by omega))
+  rw [mul_add] at rev
+  apply Nat.le_of_mul_le_mul_left _ pos
+  have top := Nat.mul_le_mul_left (2*q) cmp
+  rw [mul_add] at top
+  rw [← mul_assoc,mul_comm q 2]
+  omega
+omit [Finite P] in
+/-- Taking the selected label to be the first minimum itself recovers
+the one-state rank profile using identical prices in both states. -/
+theorem recover (cert : Profile x y) : Test x y x := by
+  obtain ⟨p,q,r,hq,hr,init,steps⟩ := cert
+  refine ⟨p,p,q,r,hq,hr,init,fun _ => le_rfl,?_,?_⟩
+  · intro l
+    obtain ⟨k,ik,h⟩ := steps (L y) l le_rfl
+    exact Nat.le_of_mul_le_mul_right ((Nat.le_add_right _ _).trans h) (Nat.sub_pos_of_lt ik)
+  · intro i lo hi
+    obtain ⟨k,ik,h⟩ := steps i lo hi.le
+    rw [mul_comm (p (i+1)),mul_comm (p i)] at h
+    refine ⟨k,ik,le_rfl,h,?_⟩
+    rw [Nat.sub_self,mul_zero,add_zero]
+    exact ((Nat.le_add_left _ _).trans h).trans (Nat.mul_le_mul_left _ (Nat.le_add_right _ _))
 
-/-- The orientation x before y cannot have more than two thirds
-of the extensions if this profile exists. Equality is allowed. -/
+theorem viaProfile (base : ∀ a, x ≤ a ∨ y ≤ a) (hy : ∀ a, ¬a < y)
+    (yx : ¬y ≤ x) (cert : Profile x y) :
+    (Lead x y).ncard ≤ 2*(Lead y x).ncard :=
+  exclude base hy le_rfl yx (recover cert)
+end MixedMarks.Weighted.Arrival
+
+namespace MixedMarks.Weighted
+variable {P : Type} [PartialOrder P] [Finite P] {x y : P}
+
 theorem profileBound (base : ∀ a, x ≤ a ∨ y ≤ a)
     (hx : ∀ a, ¬a < x) (hy : ∀ a, ¬a < y) (ne : x ≠ y) (cert : Profile x y) :
-    (Lead x y).ncard ≤ 2*(Lead y x).ncard := by
-  obtain ⟨p,q,r,hq,hr,init,stepCost⟩ := cert
-  have xy : ¬x ≤ y := fun h => hy x (lt_of_le_of_ne h ne)
-  have yx : ¬y ≤ x := fun h => hx y (lt_of_le_of_ne h ne.symm)
-  have h := Nat.mul_le_mul_left (r-1) (pay base hy p q stepCost)
-  rw [Nat.mul_left_comm (r-1) (p 2)] at h
-  have cost := Nat.mul_le_mul_left (p 2) (reverseStep base xy yx r)
-  have top := Nat.mul_le_mul_right (Lead y x).ncard init
-  rw [Nat.mul_assoc, Nat.mul_assoc] at top
-  apply Nat.le_of_mul_le_mul_left _ hq
-  apply Nat.le_of_mul_le_mul_left _ (Nat.sub_pos_of_lt hr)
-  refine (h.trans (cost.trans top)).trans ?_
-  exact le_of_eq (by ac_rfl)
-
+    (Lead x y).ncard ≤ 2*(Lead y x).ncard :=
+  Arrival.viaProfile base hy (fun h => hx y (lt_of_le_of_ne h ne.symm)) cert
 end MixedMarks.Weighted
 
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H1_R1.H4 := by
