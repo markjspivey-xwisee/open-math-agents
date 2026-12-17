@@ -4,7 +4,11 @@ import OMAReductions.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H2_R
 /- The adjacent involutions are the standard operators on linear extensions
 (see Ayyer, Klee and Schilling, arXiv:1205.7074). We conjugate a single
 exchange by a sweep ending at a marked rank. The mark is recoverable,
-and the two possible sets of labels at that rank give the odds estimate. -/
+and the two possible sets of labels at that rank give the odds estimate.
+The joint estimate below counts unions of predecessor sets. As a
+corollary, amongMinima finds a balanced pair within any selected set
+of at least two minima each due by three halves the size of that set.
+The proof uses the counting conventions of our two-minimum work. -/
 
 open OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3
 
@@ -431,7 +435,386 @@ theorem dual_odds [Finite P] (x y : P) (hxy : ¬x ≤ y) (hyx : ¬y ≤ x)
 
 end MarkedExtension
 
+
+namespace MarkedExtension
+variable {P : Type} [PartialOrder P] [Finite P] {y : P}
+
+instance wordFin : Finite (Word P) := Set.finite_coe_iff.mpr (linExt_finite (P := P))
+def Lead (x y : P) := {f : Word P | f.val x < f.val y}
+noncomputable def L (z : P) := Nat.card P - (Set.Ioi z).ncard
+noncomputable def advance (P : Type) [PartialOrder P] [Finite P] (i r : ℕ) :
+    Equiv.Perm (Word P) := sweep i (r-i)
+
+theorem rankLe (f : Word P) (z : P) : f.val z ≤ L z := by
+  have h := finish f z
+  unfold L
+  omega
+
+theorem lead_eq (x y : P) (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    {f ∈ F | f x < f y}.ncard = (Lead x y).ncard := by
+  have h : {f ∈ F | f x < f y} = Subtype.val '' (Lead x y) := by
+    ext f
+    constructor
+    · intro a
+      exact ⟨⟨f,(full f).mp a.1⟩,a.2,rfl⟩
+    · rintro ⟨g,hg,rfl⟩
+      exact ⟨(full g.val).mpr g.property,hg⟩
+  rw [h,Set.ncard_image_of_injective _ Subtype.val_injective]
+
+omit [Finite P] in
+theorem flippedTotal (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    F.ncard = {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ)}.ncard := by
+  refine Set.ncard_congr (fun f _ => flipRank f) ?_ ?_ ?_
+  · exact fun f h => flip_full ((full f).mp h)
+  · intro f g hf hg he
+    exact (flip_twice ((full f).mp hf)).symm.trans
+      ((congrArg flipRank he).trans (flip_twice ((full g).mp hg)))
+  · intro g hg
+    exact ⟨flipRank g,(full _).mpr (flip_full hg),flip_twice hg⟩
+
+def late (y : P) (d : ℕ) := {f : Word P | d < f.val y}
+
+/-- Move a minimal y from its late position to any earlier position,
+and record where it came from. -/
+theorem tailCap (hy : ∀ a, ¬a < y) (d : ℕ) (le : d ≤ L y) :
+    L y * (late y d).ncard + d * Nat.card (Word P) ≤ L y * Nat.card (Word P) := by
+  let φ : ℕ × Word P → ℕ × Word P := fun ⟨i,f⟩ =>
+    (f.val y,advance P i (f.val y) f)
+  let U := Set.Ioc 0 d ×ˢ late y d
+  have pos (a : ℕ × Word P) (ha : a ∈ U) : (φ a).2.val y = a.1 :=
+    by
+      have le : a.1 ≤ a.2.val y := ha.1.2.trans (Nat.le_of_lt ha.2)
+      obtain ⟨z,zy,hz⟩ := transport a.1 (a.2.val y - a.1) ha.1.1 a.2 y
+        (Nat.add_sub_of_le le).symm
+      have e := zy.eq_or_lt.resolve_right (hy z)
+      subst z
+      exact hz
+  have into : Set.MapsTo φ U (Set.Ioc d (L y) ×ˢ (late y d)ᶜ) := by
+    intro a ha
+    refine ⟨⟨ha.2,rankLe _ _⟩,?_⟩
+    exact (not_lt.mpr ((pos a ha).le.trans ha.1.2))
+  have one : Set.InjOn φ U := by
+    rintro ⟨i,f⟩ hf ⟨j,g⟩ hg e
+    have h : i = j := (pos _ hf).symm.trans ((congrArg (fun q : ℕ × Word P =>
+      q.2.val y) e).trans (pos _ hg))
+    have eq : f.val y = g.val y := congrArg Prod.fst e
+    have u : advance P i (f.val y) f = advance P j (g.val y) g := congrArg Prod.snd e
+    rw [h,eq] at u
+    rw [h,(advance P _ _).injective u]
+  have b := Set.ncard_le_ncard_of_injOn _ into one
+    ((Set.finite_Ioc _ _).prod (Set.toFinite _))
+  unfold U at b
+  rw [Set.ncard_prod,Set.ncard_prod,Set.ncard_Ioc_nat,Set.ncard_Ioc_nat,
+    Nat.sub_zero,Nat.sub_mul] at b
+  have r := Set.ncard_add_ncard_compl (late y d)
+  rw [← r, Nat.mul_add d, Nat.mul_add (L y)]
+  have g := Nat.mul_le_mul_right (late y d)ᶜ.ncard le
+  omega
+
+variable {ι : Type}
+
+def need (a : ι → P) (T : Finset ι) : Set P := {z | ∃ j ∈ T, z ≤ a j}
+
+theorem beforeRank (f : Word P) (y : P) (a : ι → P) (T : Finset ι)
+    (h : ∀ i ∈ T, f.val (a i) < f.val y) :
+    (need a T).ncard < f.val y := by
+  have sl : (need a T).ncard ≤ (Set.Icc 1 (f.val y - 1)).ncard := by
+    refine Set.ncard_le_ncard_of_injOn f.val ?_ (inj f).injOn
+    rintro z ⟨j,hj,zj⟩
+    have lt := lt_of_le_of_lt (f.val.monotone zj) (h j hj)
+    exact ⟨(rank f z).1, by omega⟩
+  rw [Set.ncard_Icc_nat] at sl
+  have := (rank f y).1
+  omega
+
+/-- For a finite list of labels, repetitions give integer weights.
+Count every occurrence preceding y and regroup by prefix size. -/
+theorem rearrange (y : P) (a : ι → P) (S : Finset ι) (d : ℕ → ℕ)
+    (cost : ∀ j ∈ Finset.range S.card, ∀ T : Finset ι, T ⊆ S →
+      j < T.card → d j ≤ (need a T).ncard) :
+    (∑ z ∈ S, (Lead (a z) y).ncard) ≤
+      ∑ j ∈ Finset.range S.card, (late y (d j)).ncard := by
+  classical
+  let F := (Set.univ : Set (Word P)).toFinite.toFinset
+  have mem (f : Word P) : f ∈ F := by simp [F]
+  have count (p : Word P → Prop) [DecidablePred p] :
+      {f | p f}.ncard = ∑ f ∈ F, if p f then 1 else 0 := by
+    have e : {f | p f} = (↑(F.filter p) : Set (Word P)) := by
+      ext f
+      simp [mem]
+    rw [e,Set.ncard_coe_finset,Finset.card_filter]
+  unfold Lead late
+  simp_rw [count]
+  rw [Finset.sum_comm,Finset.sum_comm (s:=Finset.range S.card)]
+  apply Finset.sum_le_sum
+  intro f _
+  let T := S.filter (fun i => f.val (a i) < f.val y)
+  rw [← Finset.card_filter,← Finset.card_filter]
+  change T.card ≤ _
+  have hsub := show T ⊆ S from Finset.filter_subset _ _
+  have hle := Finset.card_le_card hsub
+  have got := beforeRank f y a T (fun i hi => (Finset.mem_filter.mp hi).2)
+  have incl : Finset.range T.card ⊆
+      (Finset.range S.card).filter (fun j => d j < f.val y) := by
+    intro j hj
+    have h := Finset.mem_range.mp hj
+    have z := Finset.mem_range.mpr (h.trans_le hle)
+    exact Finset.mem_filter.mpr ⟨z,(cost j z T hsub h).trans_lt got⟩
+  simpa only [Finset.card_range] using Finset.card_le_card incl
+
+/-- If all selected labels beat a minimum with probability above two
+thirds, the average number of predecessors needed per threshold
+is strictly less than a third of that minimum's latest rank. -/
+theorem joint (hy : ∀ a, ¬a < y) (a : ι → P) (S : Finset ι)
+    (nonempty : S.Nonempty) (d : ℕ → ℕ)
+    (bound : ∀ j ∈ Finset.range S.card, d j ≤ L y)
+    (cost : ∀ j ∈ Finset.range S.card, ∀ T : Finset ι, T ⊆ S →
+      j < T.card → d j ≤ (need a T).ncard)
+    (win : ∀ i ∈ S, 2*Nat.card (Word P) < 3*(Lead (a i) y).ncard) :
+    3*(∑ j ∈ Finset.range S.card, d j) < S.card * L y := by
+  have pos : 0 < L y := by
+    obtain ⟨i,hi⟩ := nonempty
+    have b := win i hi
+    obtain ⟨f,_⟩ := (Set.ncard_pos (Set.toFinite _)).mp
+      (show 0 < (Lead (a i) y).ncard by omega)
+    exact (rank f y).1.trans (rankLe f y)
+  have total := Finset.sum_lt_sum_of_nonempty nonempty win
+  rw [Finset.sum_const,Nat.nsmul_eq_mul,← Finset.mul_sum] at total
+  have low := total.trans_le (Nat.mul_le_mul_left _ (rearrange y a S d cost))
+  have top := Finset.sum_le_sum (s:=Finset.range S.card)
+    (fun j hj => tailCap hy (d j) (bound j hj))
+  rw [Finset.sum_add_distrib,← Finset.mul_sum,← Finset.sum_mul,Finset.sum_const,
+    Nat.nsmul_eq_mul,Finset.card_range] at top
+  have v := Nat.mul_lt_mul_of_pos_left low pos
+  rw [Nat.mul_left_comm (L y) 3, Nat.mul_left_comm (L y) S.card,
+    Nat.mul_left_comm (L y) 2,← Nat.mul_assoc S.card 2, Nat.mul_comm S.card 2,
+    Nat.mul_assoc] at v
+  apply Nat.lt_of_mul_lt_mul_right (a:=Nat.card (Word P))
+  rw [Nat.mul_assoc 3,Nat.mul_assoc S.card]
+  omega
+
+def JointTest (P : Type) [PartialOrder P] (R : P → P → Prop) :=
+  (∀ y, (∀ z, ¬z < y) →
+        let L := Nat.card P - (Set.Ioi y).ncard
+        ∀ (S : Finset ℕ) (a : ℕ → P) (d : ℕ → ℕ), S.Nonempty →
+        (∀ i ∈ S, R (a i) y) →
+        (∀ j ∈ Finset.range S.card, d j ≤ L ∧ ∀ T : Finset ℕ, T ⊆ S → j < T.card →
+          d j ≤ {z | ∃ i ∈ T, z ≤ a i}.ncard) →
+        3*(∑ j ∈ Finset.range S.card, d j) < S.card*L)
+
+theorem jointTestOfFull (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    JointTest P (fun x y => 2*F.ncard < 3*{f ∈ F | f x < f y}.ncard) := by
+  have eq : F = Subtype.val '' (Set.univ : Set (Word P)) := by
+    ext f
+    exact ⟨fun hf => ⟨⟨f,(full _).mp hf⟩,trivial,rfl⟩,by
+      rintro ⟨g,_,rfl⟩
+      exact (full _).mpr g.property⟩
+  have card : F.ncard = Nat.card (Word P) := by
+    rw [eq,Set.ncard_image_of_injective _ Subtype.val_injective,Set.ncard_univ]
+  intro y hy
+  dsimp only
+  intro S a d so win cost
+  apply joint hy a S so d (fun j hj => (cost j hj).1) (fun j hj => (cost j hj).2)
+  intro i hi
+  have h := win i hi
+  rwa [card,lead_eq (a i) y F full] at h
+
+theorem jointTestOfDual (F : Set (P →o ℕ))
+    (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    JointTest Pᵒᵈ (fun x y => 2*F.ncard < 3*{f ∈ F |
+      f (OrderDual.ofDual y) < f (OrderDual.ofDual x)}.ncard) := by
+  let G := {g : Pᵒᵈ →o ℕ | Set.range g = Set.Icc 1 (Nat.card Pᵒᵈ)}
+  have eq : (fun x y : Pᵒᵈ => 2*F.ncard < 3*{f ∈ F |
+      f (OrderDual.ofDual y) < f (OrderDual.ofDual x)}.ncard) =
+      (fun x y => 2*G.ncard < 3*{f ∈ G | f x < f y}.ncard) := by
+    funext x y
+    rw [flip_count F full,flippedTotal F full]
+    rfl
+  rw [eq]
+  exact jointTestOfFull G (fun _ => Iff.rfl)
+end MarkedExtension
+
+namespace MarkedExtension
+variable {P : Type} [PartialOrder P] [Finite P]
+
+def Balanced (F : Set (P →o ℕ)) (x y : P) :=
+  ({f ∈ F | f x < f y}.ncard / F.ncard : ℚ) ∈ Set.Icc (1/3) (2/3)
+
+theorem fraction {x y : P} (xy : x ≠ y)
+    (v : (Lead x y).ncard ≤ 2 * (Lead y x).ncard)
+    (w : (Lead y x).ncard ≤ 2 * (Lead x y).ncard)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    ({f ∈ F | f x < f y}.ncard / F.ncard : ℚ) ∈ Set.Icc (1/3) (2/3) := by
+  have hF : F = {f : P →o ℕ | Set.range f = Set.Icc 1 (Nat.card P)} := Set.ext full
+  have fin : F.Finite := hF.symm ▸ linExt_finite
+  have pos : 0 < F.ncard := (Set.ncard_pos fin).mpr (by rw [hF]; exact linExt_nonempty P)
+  let C (a b : P) := {f ∈ F | f a < f b}.ncard
+  have sum : C x y + C y x = F.ncard := by
+    have dis : Disjoint {f ∈ F | f x < f y} {f ∈ F | f y < f x} :=
+      Set.disjoint_left.mpr fun _ a b => (not_lt_of_ge a.2.le) b.2
+    dsimp [C]
+    rw [← Set.ncard_union_eq dis (fin.sep _) (fin.sep _)]
+    apply congrArg Set.ncard
+    ext f
+    constructor
+    · rintro (h|h) <;> exact h.1
+    · intro hf
+      have ne : f x ≠ f y := fun h => xy (linExt_injective (σ := f) ((full f).mp hf) h)
+      exact (lt_or_gt_of_ne ne).imp (fun h => ⟨hf,h⟩) (fun h => ⟨hf,h⟩)
+  have h₁ : C x y = (Lead x y).ncard := lead_eq x y F full
+  have h₂ : C y x = (Lead y x).ncard := lead_eq y x F full
+  have lo : F.ncard ≤ 3*C x y := by omega
+  have hi : 3*C x y ≤ 2*F.ncard := by omega
+  have hn : (0:ℚ) < F.ncard := by exact_mod_cast pos
+  change 1/3 ≤ (C x y : ℚ)/F.ncard ∧ (C x y : ℚ)/F.ncard ≤ 2/3
+  constructor
+  · apply (le_div_iff₀ hn).mpr
+    have hl : (F.ncard:ℚ) ≤ 3*(C x y:ℚ) := by exact_mod_cast lo
+    linarith
+  · apply (div_le_iff₀ hn).mpr
+    have hh : 3*(C x y:ℚ) ≤ 2*(F.ncard:ℚ) := by exact_mod_cast hi
+    linarith
+
+theorem pairSum (z w : P) (ne : z ≠ w) :
+    (Lead z w).ncard + (Lead w z).ncard = Nat.card (Word P) := by
+  have d : Disjoint (Lead z w) (Lead w z) :=
+    Set.disjoint_left.mpr fun f h g => (not_lt_of_ge (le_of_lt (show f.val z < f.val w from h))) g
+  have eq : Lead z w ∪ Lead w z = Set.univ := by
+    ext f
+    exact iff_of_true (lt_or_gt_of_ne (show f.val z ≠ f.val w from fun e => ne (inj f e))) trivial
+  rw [← Set.ncard_union_eq d,eq,Set.ncard_univ]
+
+omit [Finite P] in
+theorem noStrongTriangle (x y z : P) (F : Set (P →o ℕ)) (fin : F.Finite)
+    (h₁ : 2 * F.ncard < 3 * {f ∈ F | f x < f y}.ncard)
+    (h₂ : 2 * F.ncard < 3 * {f ∈ F | f y < f z}.ncard) :
+    3 * {f ∈ F | f z < f x}.ncard ≤ 2 * F.ncard := by
+  let A := {f ∈ F | f x < f y}
+  let B := {f ∈ F | f y < f z}
+  let C := {f ∈ F | f z < f x}
+  have sub : A ∪ B ⊆ F := by rintro f (a|a) <;> exact a.1
+  have sub' : A ∩ B ∪ C ⊆ F := by
+    rintro f (a|a)
+    · exact a.1.1
+    · exact a.1
+  have dis : Disjoint (A ∩ B) C := by
+    refine Set.disjoint_left.mpr ?_
+    intro f p q
+    exact (not_lt_of_ge (lt_trans p.1.2 p.2.2).le) q.2
+  have h₃ := Set.ncard_le_ncard sub fin
+  have h₄ := Set.ncard_le_ncard sub' fin
+  have fa : A.Finite := fin.sep _
+  rw [Set.ncard_union_eq dis (fa.inter_of_left _) (fin.sep _)] at h₄
+  have eq := Set.ncard_union_add_ncard_inter A B fa (fin.sep _)
+  change 2 * F.ncard < 3 * A.ncard at h₁
+  change 2 * F.ncard < 3 * B.ncard at h₂
+  change 3 * C.ncard ≤ 2 * F.ncard
+  omega
+
+theorem twiceSum (k : ℕ) :
+    2*(∑ j ∈ Finset.range k, (j+1)) = k*(k+1) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    rw [Finset.sum_range_succ,Nat.mul_add,ih,Nat.mul_succ (k+1) (k+1),Nat.succ_mul k (k+1)]
+    omega
+
+omit [PartialOrder P] [Finite P] in
+/-- Among a finite set totally oriented by strict two-thirds preferences,
+one label comes after all others. Completeness is needed only in M. -/
+theorem latest (M : Finset P) (R : P → P → Prop) (ne : M.Nonempty)
+    (all : ∀ a ∈ M, ∀ b ∈ M, a ≠ b → R a b ∨ R b a)
+    (cycle : ∀ a b c, R a b → R b c → ¬R c a) :
+    ∃ y ∈ M, ∀ z ∈ M, z ≠ y → R z y := by
+  classical
+  induction M using Finset.induction_on with
+  | empty => simp at ne
+  | @insert a M ha ih =>
+    by_cases nz : M.Nonempty
+    · obtain ⟨y,hy,last⟩ := ih nz (fun x hx z hz =>
+        all x (Finset.mem_insert_of_mem hx) z (Finset.mem_insert_of_mem hz))
+      rcases all a (Finset.mem_insert_self _ _) y (Finset.mem_insert_of_mem hy)
+        (fun h => ha (h.symm ▸ hy)) with ay|ya
+      · refine ⟨y,Finset.mem_insert_of_mem hy,?_⟩
+        intro z hz zy
+        rcases Finset.mem_insert.mp hz with rfl|h
+        · exact ay
+        · exact last z h zy
+      · refine ⟨a,Finset.mem_insert_self _ _,?_⟩
+        intro z hz za
+        rcases (all z hz a (Finset.mem_insert_self _ _) za) with h|h
+        · exact h
+        by_cases e : z=y
+        · exact e.symm ▸ ya
+        have hz' := (Finset.mem_insert.mp hz).resolve_left za
+        exact (cycle _ _ _ (last z hz' e) ya h).elim
+    · have em := Finset.not_nonempty_iff_eq_empty.mp nz
+      subst M
+      exact ⟨a,by simp,by simp⟩
+
+/-- A simple sufficient condition with no bound on height or cardinality.
+Take at least two minimal elements. If each is due by three halves the
+size of the selected set, a balanced pair exists inside this set. -/
+theorem amongMinima (M : Finset P) (size : 2 ≤ M.card)
+    (minima : ∀ y ∈ M, ∀ z, ¬z < y)
+    (due : ∀ y ∈ M, 2*L y ≤ 3*M.card)
+    (F : Set (P →o ℕ)) (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P)) :
+    ∃ x ∈ M, ∃ y ∈ M, x ≠ y ∧ Balanced F x y := by
+  classical
+  by_contra no
+  have eq : F = Subtype.val '' (Set.univ : Set (Word P)) := by
+    ext f
+    exact ⟨fun hf => ⟨⟨f,(full _).mp hf⟩,trivial,rfl⟩,by
+      rintro ⟨g,_,rfl⟩
+      exact (full _).mpr g.property⟩
+  have fin : F.Finite := eq.symm ▸ (Set.toFinite _).image _
+  have card : F.ncard = Nat.card (Word P) := by
+    rw [eq,Set.ncard_image_of_injective _ Subtype.val_injective,Set.ncard_univ]
+  let R := fun x y : P => 2*F.ncard < 3*{f ∈ F | f x < f y}.ncard
+  have all : ∀ x ∈ M, ∀ y ∈ M, x ≠ y → R x y ∨ R y x := by
+    intro x hx y hy xy
+    by_contra! h
+    apply no
+    dsimp only [R] at h
+    rw [lead_eq x y F full,lead_eq y x F full, card] at h
+    have s := pairSum x y xy
+    exact ⟨x,hx,y,hy,xy,fraction xy (by omega) (by omega) F full⟩
+  obtain ⟨y,hy,last⟩ := latest M R (Finset.card_pos.mp (by omega)) all
+    (fun a b c h k => not_lt_of_ge (noStrongTriangle a b c F fin h k))
+  let S := M.erase y
+  have ns : S.card + 1 = M.card := Finset.card_erase_add_one hy
+  have cap : M.card ≤ L y := by
+    have sub : (M : Set P) ⊆ (Set.Ioi y)ᶜ := fun z hz => minima z hz y
+    have a := Set.ncard_mono sub
+    rw [Set.ncard_coe_finset] at a
+    have t := Set.ncard_add_ncard_compl (Set.Ioi y)
+    unfold L
+    omega
+  have win (z) (hz : z ∈ S) : 2*Nat.card (Word P) < 3*(Lead z y).ncard := by
+    obtain ⟨zy,h⟩ := Finset.mem_erase.mp hz
+    have w := last z h zy
+    dsimp only [R] at w
+    rwa [lead_eq z y F full,card] at w
+  have h := joint (minima y hy) id S (Finset.card_pos.mp (by omega))
+    (fun j => j+1) (fun j hj => (Finset.mem_range.mp hj).trans (by omega))
+    (by
+      intro j hj T _ lt
+      have sub : (T : Set P) ⊆ need id T := fun z hz => ⟨z,hz,le_rfl⟩
+      have a := Set.ncard_mono sub
+      rw [Set.ncard_coe_finset] at a
+      exact Nat.le_trans lt a) win
+  have b := Nat.mul_lt_mul_of_pos_left h (by decide : 0 < 2)
+  rw [Nat.mul_left_comm 2 3, twiceSum, ns,Nat.mul_left_comm 2 S.card,
+    Nat.mul_left_comm 3 S.card] at b
+  exact (Nat.not_lt_of_ge (due y hy)) (Nat.lt_of_mul_lt_mul_left b)
+end MarkedExtension
+
 theorem OMA.solution : OMA.R_Conjecture_1_3_to_2_3_conjecture_1_3_to_2_3_R3_H2_R1_H2_R1.H1 := by
-  intro P instF instP F full x y hxy hyx r s hr hs
+  intro P instF instP F full
+  refine ⟨?_,MarkedExtension.jointTestOfFull F full,MarkedExtension.jointTestOfDual F full⟩
+  intro x y hxy hyx r s hr hs
   exact ⟨MarkedExtension.clipped x y hxy hyx r hr F full,
     MarkedExtension.dual_odds x y hxy hyx s hs F full⟩

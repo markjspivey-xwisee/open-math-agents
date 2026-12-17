@@ -837,17 +837,18 @@ theorem flippedTotal (F : Set (P →o ℕ))
   · intro g hg
     exact ⟨flipRank g,(full _).mpr (flip_full hg),flip_twice hg⟩
 
-def Coherent (P : Type) [PartialOrder P] (Test : (Q : Type) → [PartialOrder Q] → (Q → Q → Prop) → Prop) :=
+def Coherent (P : Type) [PartialOrder P] (F : Set (P →o ℕ)) (Test : (Q : Type) → [PartialOrder Q] → (Q → Q → Prop) → Prop) :=
   ∃ R : P → P → Prop, (∀ a, ¬ R a a) ∧
     (∀ a b c, R a b → R b c → R a c) ∧ (∀ a b, a ≠ b → R a b ∨ R b a) ∧
-    (∀ a b, a < b → R a b) ∧ Rigid P R ∧ Test P R ∧
+    (∀ a b, a < b → R a b) ∧ Rigid P R ∧
+    (∀ a b, R a b ↔ 2*F.ncard < 3*{f ∈ F | f a < f b}.ncard) ∧ Test P R ∧
     Test Pᵒᵈ (fun a b => R (OrderDual.ofDual b) (OrderDual.ofDual a))
 
 /-- In the absence of balance one strict total order must pass all the
 upper and lower tests, including tests that depend on its own earlier points. -/
 theorem globalLimits (F : Set (P →o ℕ))
     (full : ∀ f, f ∈ F ↔ Set.range f = Set.Icc 1 (Nat.card P))
-    (no : ¬ ∃ a b, MixedMarks.Balanced F a b) : Coherent P @Limits := by
+    (no : ¬ ∃ a b, MixedMarks.Balanced F a b) : Coherent P F @Limits := by
   classical
   have eq : F = {f : P →o ℕ | Set.range f = Set.Icc 1 (Nat.card P)} := Set.ext full
   have fin : F.Finite := eq.symm ▸ linExt_finite
@@ -897,7 +898,7 @@ theorem globalLimits (F : Set (P →o ℕ))
       dsimp only [R,C] at ab bc
       omega
     exact (all a c ne).resolve_right (not_lt.mpr (noStrongTriangle _ _ _ F fin ab bc))
-  refine ⟨R,irr,tr,all,?_,rigid F full fin R (fun _ _ => Iff.rfl) irr tr all,cost F full,?_⟩
+  refine ⟨R,irr,tr,all,?_,rigid F full fin R (fun _ _ => Iff.rfl) irr tr all,(fun _ _ => Iff.rfl),cost F full,?_⟩
   · intro a b lt
     have e : {f ∈ F | f a < f b} = F := by
       ext f
